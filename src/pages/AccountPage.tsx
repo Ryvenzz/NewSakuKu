@@ -398,7 +398,7 @@ export function AccountPage() {
             onClick={() => void reloadSampleData()}
             className="w-full rounded-xl border border-outline-variant bg-surface px-3 py-2.5 flex items-center justify-between text-xs font-semibold text-ink hover:bg-surface-container transition-colors"
           >
-            <span>Muat Ulang Data Contoh</span>
+            <span>Muat Data Contoh</span>
             <RefreshCw className="w-4 h-4 text-ink-muted shrink-0" />
           </button>
 

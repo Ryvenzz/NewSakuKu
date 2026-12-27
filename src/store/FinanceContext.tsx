@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import type { User } from '@supabase/supabase-js';
-import { createDefaultState, DEFAULT_EXPENSE_CATEGORIES } from '../data/defaultData';
+import { createEmptyState, createSampleState, DEFAULT_EXPENSE_CATEGORIES } from '../data/defaultData';
 import {
   NATIVE_AUTH_REDIRECT_URL,
   cloudAddBank,
@@ -178,7 +178,7 @@ interface FinanceContextValue {
 const FinanceContext = createContext<FinanceContextValue | null>(null);
 
 function loadStoredState(): FinanceState {
-  const fallback = createDefaultState();
+  const fallback = createEmptyState();
   try {
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('sakuku_finance_v1');
     if (!raw) return fallback;
@@ -350,7 +350,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     async (activeUser: User, silent = false) => {
       setCloudSyncing(true);
       try {
-        const defaultBudgets = createDefaultState().budgets;
+        const defaultBudgets = createEmptyState().budgets;
         const cloud = await loadCloudData(activeUser, defaultBudgets);
         setDebtsTableReady(cloud.debtsTableReady);
         setState((prev) => ({
@@ -1191,7 +1191,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           showToast('Format file cadangan tidak valid');
           return false;
         }
-        const def = createDefaultState();
+        const def = createEmptyState();
         const nextState: FinanceState = {
           banks: parsed.banks.length > 0 ? parsed.banks : def.banks,
           expenseCategories:
@@ -1223,20 +1223,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const reloadSampleData = useCallback(async () => {
-    const sample = createDefaultState();
+    const sample = createSampleState();
     setState(sample);
     if (user) await cloudReplaceAllData(user, sample);
-    showToast('Data contoh dimuat ulang');
+    showToast('Data contoh dimuat');
   }, [user, showToast]);
 
   const clearAllData = useCallback(async () => {
-    const empty: FinanceState = {
-      ...createDefaultState(),
-      goals: [],
-      transactions: [],
-      recurring: [],
-      debts: [],
-    };
+    const empty: FinanceState = createEmptyState();
     setState(empty);
     if (user) await cloudReplaceAllData(user, empty);
     showToast('Semua data transaksi & target dikosongkan');

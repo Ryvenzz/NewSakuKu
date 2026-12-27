@@ -201,7 +201,7 @@ export function BudgetsPage() {
                   onChange={(e) => updatePaydayPlan({ ...plan, savingsChecked: e.target.checked })}
                   className="w-4 h-4 rounded accent-primary shrink-0"
                 />
-                <span className="truncate text-ink">Target Tabungan (Nikah &amp; Darurat)</span>
+                <span className="truncate text-ink">Target Tabungan Aktif</span>
               </span>
               <span className="font-semibold tabular-nums shrink-0 text-ink">
                 {formatRupiah(plan.savingsAmount, { masked })}{' '}

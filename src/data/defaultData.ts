@@ -90,7 +90,40 @@ function monthOffset(baseYM: string, offset: number): string {
   return formatLocalISO(d).slice(0, 7);
 }
 
-export function createDefaultState(): FinanceState {
+export function createEmptyState(): FinanceState {
+  const budgets: Record<string, number> = {};
+  for (const cat of DEFAULT_EXPENSE_CATEGORIES) {
+    budgets[cat.id] = 0;
+  }
+
+  return {
+    banks: [...DEFAULT_BANKS],
+    expenseCategories: DEFAULT_EXPENSE_CATEGORIES.map((c) => ({ ...c })),
+    budgets,
+    goals: [],
+    transactions: [],
+    recurring: [],
+    debts: [],
+    paydayPlan: {
+      salaryAmount: 0,
+      billsChecked: false,
+      billsAmount: 0,
+      savingsChecked: false,
+      savingsAmount: 0,
+      budgetChecked: false,
+      budgetAmount: 0,
+    },
+    security: {
+      privacyMode: false,
+      autoPrivacyOnLoad: false,
+      pinEnabled: false,
+      pinHash: '',
+    },
+    sharedPartnerNames: ['Saya', 'Pasangan'],
+  };
+}
+
+export function createSampleState(): FinanceState {
   const ym = getCurrentYearMonth();
   const prev1 = monthOffset(ym, -1);
   const prev2 = monthOffset(ym, -2);
