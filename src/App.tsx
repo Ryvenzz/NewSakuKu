@@ -38,8 +38,6 @@ function AppShell() {
       <div className="w-full max-w-[430px] mx-auto min-h-dvh flex flex-col relative border-x border-outline-variant/60 bg-surface">
         {overlay === 'record' ? (
           <RecordPage />
-        ) : overlay === 'account' ? (
-          <AccountPage />
         ) : activeTab === 'dashboard' ? (
           <DashboardPage />
         ) : activeTab === 'transactions' ? (
@@ -48,8 +46,10 @@ function AppShell() {
           <SavingsPage />
         ) : activeTab === 'budgets' ? (
           <BudgetsPage />
-        ) : (
+        ) : activeTab === 'banks' ? (
           <BanksPage />
+        ) : (
+          <AccountPage />
         )}
 
         <BottomNav />

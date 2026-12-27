@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { Settings } from 'lucide-react';
 import { useFinance } from '../store/FinanceContext';
 import { formatNumberDots, formatRupiah, getTodayISO, parseRupiahInput } from '../utils/format';
 import { ModalDialog } from '../components/ModalDialog';
@@ -10,7 +9,6 @@ export function BanksPage() {
     bankBalances,
     availableBalance,
     openRecordScreen,
-    setOverlay,
     addBank,
     renameBank,
     deleteBank,
@@ -65,19 +63,11 @@ export function BanksPage() {
 
   return (
     <div className="flex flex-col flex-1">
-      <header className="sticky top-0 z-20 bg-surface-low border-b border-outline-variant px-3.5 py-2.5 flex items-center justify-between gap-2">
+      <header className="sticky top-0 z-20 bg-surface-low border-b border-outline-variant px-3.5 py-2.5">
         <div className="min-w-0">
           <h1 className="text-base font-bold text-ink leading-tight">Bank &amp; Dompet</h1>
           <p className="text-[11px] text-ink-muted truncate">Kelola saldo rekening, e-wallet, dan tunai</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setOverlay('account')}
-          aria-label="Pengaturan Akun"
-          className="w-8 h-8 rounded-full border border-outline bg-surface flex items-center justify-center text-ink shrink-0"
-        >
-          <Settings className="w-4 h-4" />
-        </button>
       </header>
 
       <main className="flex-1 p-3.5 pb-24 flex flex-col gap-3">

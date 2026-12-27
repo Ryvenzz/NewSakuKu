@@ -36,7 +36,6 @@ export function DashboardPage() {
     toggleTheme,
     user,
     openRecordScreen,
-    setOverlay,
     setActiveTab,
     setTxSubTab,
     togglePrivacyMode,
@@ -165,7 +164,7 @@ export function DashboardPage() {
           </button>
           <button
             type="button"
-            onClick={() => setOverlay('account')}
+            onClick={() => setActiveTab('settings')}
             aria-label="Ekspor dan kelola data"
             title="Ekspor & Kelola Data"
             className="w-7 h-7 rounded-lg border border-outline bg-surface-container flex items-center justify-center text-ink hover:bg-surface-elevated transition-colors"
@@ -174,7 +173,7 @@ export function DashboardPage() {
           </button>
           <button
             type="button"
-            onClick={() => setOverlay('account')}
+            onClick={() => setActiveTab('settings')}
             aria-label={user ? 'Tersinkron ke Cloud' : 'Mode Lokal - Masuk Cloud'}
             title={user ? `Cloud: ${user.email}` : 'Mode Lokal'}
             className={`w-7 h-7 rounded-lg border border-outline bg-surface-container flex items-center justify-center hover:bg-surface-elevated transition-colors ${

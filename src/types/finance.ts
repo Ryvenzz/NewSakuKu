@@ -1,5 +1,5 @@
-export type AppTab = 'dashboard' | 'transactions' | 'savings' | 'budgets' | 'banks';
-export type AppOverlay = 'none' | 'record' | 'account';
+export type AppTab = 'dashboard' | 'transactions' | 'savings' | 'budgets' | 'banks' | 'settings';
+export type AppOverlay = 'none' | 'record';
 export type TxSubTab = 'history' | 'recurring' | 'debts';
 
 export type TransactionType =

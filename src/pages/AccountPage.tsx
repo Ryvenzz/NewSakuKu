@@ -1,6 +1,5 @@
 import React, { useRef, useState } from 'react';
 import {
-  ChevronLeft,
   ChevronRight,
   Cloud,
   CheckCircle2,
@@ -20,7 +19,7 @@ import { ModalDialog } from '../components/ModalDialog';
 export function AccountPage() {
   const {
     state,
-    setOverlay,
+    setActiveTab,
     isDark,
     setThemePref,
     user,
@@ -85,17 +84,11 @@ export function AccountPage() {
 
   return (
     <div className="flex flex-col flex-1">
-      <header className="sticky top-0 z-20 bg-surface-low border-b border-outline-variant px-3.5 py-2.5 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setOverlay('none')}
-          aria-label="Kembali"
-          className="w-8 h-8 rounded-full border border-outline bg-surface flex items-center justify-center text-ink"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        <h1 className="text-[15px] font-bold text-ink">Akun &amp; Kelola Data</h1>
-        <span className="w-8" />
+      <header className="sticky top-0 z-20 bg-surface-low border-b border-outline-variant px-3.5 py-2.5">
+        <h1 className="text-base font-bold text-ink leading-tight">Pengaturan</h1>
+        <p className="text-[11px] text-ink-muted truncate">
+          Akun Cloud, tampilan, keamanan &amp; cadangan data
+        </p>
       </header>
 
       <main className="flex-1 p-3.5 pb-24 flex flex-col gap-3">
@@ -221,7 +214,7 @@ export function AccountPage() {
 
               <button
                 type="button"
-                onClick={() => setOverlay('none')}
+                onClick={() => setActiveTab('dashboard')}
                 className="w-full text-center text-xs font-semibold text-primary hover:underline"
               >
                 Lanjut pakai mode lokal tanpa login
