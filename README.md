@@ -65,3 +65,28 @@ Repositori ini sudah dilengkapi workflow `.github/workflows/deploy.yml`. Setelah
 1. Buka **Settings -> Pages** di repositori GitHub.
 2. Pada **Build and deployment -> Source**, pilih **GitHub Actions**.
 3. Workflow akan otomatis melakukan build dan menerbitkan folder `dist/` ke GitHub Pages.
+
+## Aplikasi Mobile (PWA & APK Android)
+
+### 1. Install sebagai PWA (Android & iOS)
+
+1. Buka `https://ryvenzz.github.io/NewSakuKu/` di Chrome (Android) atau Safari (iOS).
+2. Di Android Chrome: klik menu titik tiga lalu **Install App / Tambahkan ke Layar Utama** (atau gunakan tombol **Install App** di halaman **Akun & Kelola Data**).
+3. Di iOS Safari: klik ikon **Share** lalu **Add to Home Screen**.
+4. Aplikasi akan berjalan layar penuh (standalone) dan tetap bisa dibuka offline melalui Service Worker (khusus web; otomatis dinonaktifkan di dalam WebView APK agar cache selalu segar).
+
+### 2. Unduh APK Android (GitHub Actions)
+
+Repositori ini dilengkapi workflow `.github/workflows/android-apk.yml` untuk membangun APK Android secara otomatis di cloud (Capacitor):
+
+1. Buka tab **Actions** di repositori GitHub.
+2. Pilih workflow **Build Android APK** dan buka run terbaru yang sukses (hijau).
+3. Pada bagian **Artifacts**, unduh **SakuKu-Android-APK**.
+4. Ekstrak file zip lalu install `app-debug.apk` di perangkat Android Anda.
+
+Untuk membangun APK secara lokal (jika memiliki Android Studio & Java 21):
+
+```bash
+npm run cap:sync
+npx cap open android
+```

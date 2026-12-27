@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { BottomNav } from './components/BottomNav';
 import { PinLockOverlay } from './components/PinLockOverlay';
 import { FinanceProvider, useFinance } from './store/FinanceContext';
+import { registerAndroidBackHandler, syncNativeStatusBar } from './utils/nativeShell';
 import { DashboardPage } from './pages/DashboardPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { RecordPage } from './pages/RecordPage';
@@ -10,7 +12,25 @@ import { BanksPage } from './pages/BanksPage';
 import { AccountPage } from './pages/AccountPage';
 
 function AppShell() {
-  const { activeTab, overlay, toast, isLocked } = useFinance();
+  const { activeTab, setActiveTab, overlay, setOverlay, toast, isLocked, isDark } = useFinance();
+
+  useEffect(() => {
+    syncNativeStatusBar(isDark);
+  }, [isDark]);
+
+  useEffect(() => {
+    return registerAndroidBackHandler(() => {
+      if (overlay !== 'none') {
+        setOverlay('none');
+        return true;
+      }
+      if (activeTab !== 'dashboard') {
+        setActiveTab('dashboard');
+        return true;
+      }
+      return false;
+    });
+  }, [overlay, activeTab, setOverlay, setActiveTab]);
 
   return (
     <div className="min-h-dvh bg-surface text-ink">

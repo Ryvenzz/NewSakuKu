@@ -10,9 +10,11 @@ import {
   Trash2,
   Lock,
   LogOut,
+  Smartphone,
 } from 'lucide-react';
 import { useFinance } from '../store/FinanceContext';
 import { hashPin } from '../utils/format';
+import { usePwaInstall } from '../utils/pwaInstall';
 import { ModalDialog } from '../components/ModalDialog';
 
 export function AccountPage() {
@@ -38,6 +40,7 @@ export function AccountPage() {
     showToast,
   } = useFinance();
 
+  const { canInstall, isNative, isStandalone, promptInstall } = usePwaInstall();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [authTab, setAuthTab] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
@@ -260,12 +263,37 @@ export function AccountPage() {
               <span className="text-ink-muted">Mata Uang</span>
               <span className="font-semibold text-ink">Rupiah (IDR)</span>
             </div>
-            <div className="py-2.5 last:pb-0 flex items-center justify-between gap-2">
+            <div className="py-2.5 flex items-center justify-between gap-2">
               <span className="text-ink-muted">Tabungan Bersama</span>
               <span className="font-semibold text-status-success">
                 {state.sharedPartnerNames.join(' & ')} · Aktif
               </span>
             </div>
+            {!isNative && (
+              <div className="py-2.5 last:pb-0 flex items-center justify-between gap-2">
+                <span className="text-ink-muted inline-flex items-center gap-1.5">
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Aplikasi HP (PWA)</span>
+                </span>
+                {canInstall ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void promptInstall().then((ok) => {
+                        if (ok) showToast('SakuKu berhasil dipasang di perangkat Anda');
+                      });
+                    }}
+                    className="px-3 py-1 rounded-full bg-primary text-primary-foreground text-[11px] font-bold"
+                  >
+                    Install App
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-semibold text-ink">
+                    {isStandalone ? 'Terpasang' : 'Menu browser -> Tambah ke Layar'}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </section>
 
