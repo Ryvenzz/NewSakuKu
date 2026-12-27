@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import type { User } from '@supabase/supabase-js';
 import { createDefaultState, DEFAULT_EXPENSE_CATEGORIES } from '../data/defaultData';
 import {
+  NATIVE_AUTH_REDIRECT_URL,
   cloudAddBank,
   cloudDeleteBank,
   cloudDeleteCategory,
@@ -20,6 +22,11 @@ import {
   loadCloudData,
   supabase,
 } from '../services/supabase';
+import {
+  closeExternalBrowser,
+  openExternalAuthUrl,
+  registerNativeAuthCallback,
+} from '../utils/nativeShell';
 import type {
   AppOverlay,
   AppTab,
@@ -381,11 +388,54 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setUser(u);
       if (u) void syncCloudWithUser(u, true);
     });
+    const removeNativeAuth = registerNativeAuthCallback((callbackUrl) => {
+      void (async () => {
+        if (!supabase) return;
+        try {
+          const parsed = new URL(callbackUrl);
+          const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+          const errMsg =
+            parsed.searchParams.get('error_description') ||
+            parsed.searchParams.get('error') ||
+            hashParams.get('error_description') ||
+            hashParams.get('error');
+
+          if (errMsg) {
+            showToast('Login Google dibatalkan atau gagal');
+            return;
+          }
+
+          const code = parsed.searchParams.get('code');
+          if (code) {
+            const { error } = await supabase.auth.exchangeCodeForSession(code);
+            if (error) showToast(`Gagal login Google: ${error.message}`);
+            else showToast('Berhasil masuk dengan Google');
+            return;
+          }
+
+          const accessToken = hashParams.get('access_token');
+          const refreshToken = hashParams.get('refresh_token');
+          if (accessToken && refreshToken) {
+            const { error } = await supabase.auth.setSession({
+              access_token: accessToken,
+              refresh_token: refreshToken,
+            });
+            if (error) showToast(`Gagal login Google: ${error.message}`);
+            else showToast('Berhasil masuk dengan Google');
+          }
+        } catch {
+          showToast('Gagal memproses callback login Google');
+        } finally {
+          await closeExternalBrowser();
+        }
+      })();
+    });
     return () => {
       mounted = false;
       sub.subscription.unsubscribe();
+      removeNativeAuth();
     };
-  }, [syncCloudWithUser]);
+  }, [syncCloudWithUser, showToast]);
 
   const signInEmail = useCallback(
     async (email: string, password: string): Promise<string | null> => {
@@ -411,6 +461,19 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const signInGoogle = useCallback(async (): Promise<string | null> => {
     if (!supabase) return 'Supabase belum tersedia.';
+    if (Capacitor.isNativePlatform()) {
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: NATIVE_AUTH_REDIRECT_URL,
+          skipBrowserRedirect: true,
+        },
+      });
+      if (error) return error.message;
+      if (!data?.url) return 'URL login Google tidak tersedia.';
+      await openExternalAuthUrl(data.url);
+      return null;
+    }
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin + window.location.pathname },

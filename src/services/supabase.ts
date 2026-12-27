@@ -17,8 +17,19 @@ const FALLBACK_KEY = 'sb_publishable_hJNME_pJMBlLqhwJ6LAjtA_gUBYdLFV';
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || FALLBACK_URL;
 const supabaseKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || FALLBACK_KEY;
 
+export const NATIVE_AUTH_REDIRECT_URL = 'com.ryvenzz.sakuku://auth-callback';
+
 export const supabase: SupabaseClient | null =
-  supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+  supabaseUrl && supabaseKey
+    ? createClient(supabaseUrl, supabaseKey, {
+        auth: {
+          flowType: 'pkce',
+          detectSessionInUrl: true,
+          persistSession: true,
+          autoRefreshToken: true,
+        },
+      })
+    : null;
 
 export interface CloudLoadResult {
   banks: string[];

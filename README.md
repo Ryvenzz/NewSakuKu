@@ -50,6 +50,9 @@ npm run build
 Aplikasi otomatis terhubung ke proyek Supabase SakuKu yang sudah ada menggunakan 5 tabel inti (`wallets`, `categories`, `savings_goals`, `transactions`, `recurring_transactions`).
 
 - Untuk menggunakan proyek Supabase sendiri, salin `.env.example` menjadi `.env` lalu isi `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY`.
+- Agar **Login dengan Google** berjalan di Web/PWA maupun APK Android, tambahkan kedua alamat berikut pada **Supabase Dashboard -> Authentication -> URL Configuration -> Redirect URLs**:
+  - `https://ryvenzz.github.io/NewSakuKu/` (Web & PWA)
+  - `com.ryvenzz.sakuku://auth-callback` (APK Android via Chrome Custom Tab)
 - Untuk menyinkronkan fitur tambahan (`debts`, kolom tabungan bersama `is_shared` / `partners_json` pada `savings_goals`, dan `user_preferences`), jalankan file migrasi idempoten di Supabase SQL Editor:
 
 ```

@@ -1,6 +1,9 @@
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { App as CapApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
+
+const AUTH_CALLBACK_PREFIX = 'com.ryvenzz.sakuku://auth-callback';
 
 export function syncNativeStatusBar(isDark: boolean): void {
   // Sync dynamic web theme-color meta tag
@@ -44,6 +47,52 @@ export function registerAndroidBackHandler(onBack: () => boolean): () => void {
         void handle.remove();
       };
     }
+  });
+
+  return () => {
+    removed = true;
+    cleanup?.();
+  };
+}
+
+export async function openExternalAuthUrl(url: string): Promise<void> {
+  await Browser.open({ url, presentationStyle: 'popover' });
+}
+
+export async function closeExternalBrowser(): Promise<void> {
+  try {
+    await Browser.close();
+  } catch {
+    /* ignore when browser is already closed */
+  }
+}
+
+export function registerNativeAuthCallback(onCallbackUrl: (url: string) => void): () => void {
+  if (!Capacitor.isNativePlatform()) return () => {};
+  let removed = false;
+  let lastHandledUrl = '';
+  let cleanup: (() => void) | null = null;
+
+  const dispatchIfAuthCallback = (url?: string | null) => {
+    if (!url || !url.startsWith(AUTH_CALLBACK_PREFIX) || url === lastHandledUrl) return;
+    lastHandledUrl = url;
+    onCallbackUrl(url);
+  };
+
+  void CapApp.addListener('appUrlOpen', ({ url }) => {
+    dispatchIfAuthCallback(url);
+  }).then((handle) => {
+    if (removed) {
+      void handle.remove();
+    } else {
+      cleanup = () => {
+        void handle.remove();
+      };
+    }
+  });
+
+  void CapApp.getLaunchUrl().then((launch) => {
+    if (!removed) dispatchIfAuthCallback(launch?.url);
   });
 
   return () => {
