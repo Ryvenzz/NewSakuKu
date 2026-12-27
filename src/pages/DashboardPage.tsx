@@ -426,8 +426,10 @@ export function DashboardPage() {
                 <p className="text-[10px] font-mono uppercase tracking-wider text-featured-muted flex items-center gap-1">
                   <RefreshCw className="w-3 h-3 shrink-0" />
                   <span className="truncate">
-                    {featuredGoal.isShared && featuredGoal.partners
-                      ? `Sinkron 2 User · ${featuredGoal.partners.map((p) => p.name).join(' & ')}`
+                    {featuredGoal.isShared
+                      ? featuredGoal.partners && featuredGoal.partners.length > 1
+                        ? `Tabungan Bersama · ${featuredGoal.partners.length} Anggota`
+                        : 'Tabungan Bersama'
                       : 'Target Prioritas'}
                   </span>
                 </p>
@@ -470,10 +472,10 @@ export function DashboardPage() {
               </span>
             </div>
 
-            {featuredGoal.isShared && featuredGoal.partners && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                {featuredGoal.partners.map((p) => (
-                  <span key={p.name} className="tabular-nums">
+            {featuredGoal.isShared && featuredGoal.partners && featuredGoal.partners.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                {featuredGoal.partners.map((p, idx) => (
+                  <span key={p.userId ?? `${p.name}-${idx}`} className="tabular-nums">
                     <span className="text-featured-muted">{p.name}: </span>
                     <span className="font-bold">{formatRupiah(p.contributed, { masked })}</span>
                   </span>

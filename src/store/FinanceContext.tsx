@@ -4,21 +4,30 @@ import type { User } from '@supabase/supabase-js';
 import { createEmptyState, createSampleState, DEFAULT_EXPENSE_CATEGORIES } from '../data/defaultData';
 import {
   NATIVE_AUTH_REDIRECT_URL,
+  type GoalInvitePreview,
   cloudAddBank,
+  cloudCreateGoalInvite,
   cloudDeleteBank,
   cloudDeleteCategory,
   cloudDeleteDebt,
   cloudDeleteGoal,
   cloudDeleteRecurring,
   cloudDeleteTx,
+  cloudEnsureOwnerMember,
   cloudInsertTx,
+  cloudJoinGoalByCode,
+  cloudLeaveSharedGoal,
+  cloudPreviewGoalInvite,
+  cloudRecordSharedGoalDelta,
   cloudRenameBank,
   cloudReplaceAllData,
+  cloudRevokeGoalInvite,
   cloudSaveGoal,
   cloudUpdateTx,
   cloudUpsertCategory,
   cloudUpsertDebt,
   cloudUpsertRecurring,
+  extractJoinCode,
   loadCloudData,
   supabase,
 } from '../services/supabase';
@@ -51,10 +60,23 @@ import {
   generateId,
   getCurrentYearMonth,
   getTodayISO,
+  isUuid,
 } from '../utils/format';
 
 const STORAGE_KEY = 'sakuku_v2_state';
 const THEME_KEY = 'sakuku_theme';
+const PENDING_JOIN_KEY = 'sakuku_pending_join_code';
+
+export function getUserDisplayName(user: User | null): string {
+  if (!user) return 'Saya';
+  const meta = user.user_metadata as Record<string, unknown> | undefined;
+  const fullName = typeof meta?.full_name === 'string' ? meta.full_name.trim() : '';
+  const name = typeof meta?.name === 'string' ? meta.name.trim() : '';
+  if (fullName) return fullName;
+  if (name) return name;
+  if (user.email) return user.email.split('@')[0];
+  return 'Saya';
+}
 
 export interface ToastMessage {
   id: number;
@@ -105,6 +127,17 @@ interface FinanceContextValue {
   user: User | null;
   cloudSyncing: boolean;
   debtsTableReady: boolean;
+  sharedCollabReady: boolean;
+  pendingJoinCode: string | null;
+  joinModalOpen: boolean;
+  openJoinModal: (code?: string) => void;
+  closeJoinModal: () => void;
+  clearPendingJoinCode: () => void;
+  createGoalInvite: (goalId: string, rotate?: boolean) => Promise<{ code?: string; error?: string; migrationMissing?: boolean }>;
+  revokeGoalInvite: (goalId: string) => Promise<{ ok: boolean; error?: string; migrationMissing?: boolean }>;
+  previewGoalInvite: (code: string) => Promise<GoalInvitePreview>;
+  joinGoalByCode: (code: string, displayName: string) => Promise<{ ok: boolean; goalId?: string; goalName?: string; error?: string; migrationMissing?: boolean }>;
+  leaveSharedGoal: (goalId: string) => Promise<boolean>;
   signInEmail: (email: string, password: string) => Promise<string | null>;
   signUpEmail: (email: string, password: string) => Promise<string | null>;
   signInGoogle: () => Promise<string | null>;
@@ -202,10 +235,9 @@ function loadStoredState(): FinanceState {
             privacyMode: Boolean(parsed.security.autoPrivacyOnLoad),
           }
         : fallback.security,
-      sharedPartnerNames:
-        Array.isArray(parsed.sharedPartnerNames) && parsed.sharedPartnerNames.length === 2
-          ? [parsed.sharedPartnerNames[0], parsed.sharedPartnerNames[1]]
-          : fallback.sharedPartnerNames,
+      sharedPartnerNames: Array.isArray(parsed.sharedPartnerNames)
+        ? parsed.sharedPartnerNames.filter((x): x is string => typeof x === 'string')
+        : [],
     };
   } catch {
     return fallback;
@@ -252,6 +284,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [debtsTableReady, setDebtsTableReady] = useState(false);
+  const [sharedCollabReady, setSharedCollabReady] = useState(false);
+  const [pendingJoinCode, setPendingJoinCode] = useState<string | null>(null);
+  const [joinModalOpen, setJoinModalOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [isLocked, setIsLocked] = useState<boolean>(() => {
     const s = loadStoredState();
@@ -345,6 +380,75 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  // Detect ?join=CODE invite link on initial load
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      const joinParam = url.searchParams.get('join');
+      if (joinParam) {
+        const clean = extractJoinCode(joinParam);
+        if (clean) {
+          sessionStorage.setItem(PENDING_JOIN_KEY, clean);
+          setPendingJoinCode(clean);
+          setJoinModalOpen(true);
+        }
+        url.searchParams.delete('join');
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+        return;
+      }
+      const saved = sessionStorage.getItem(PENDING_JOIN_KEY);
+      if (saved) {
+        setPendingJoinCode(saved);
+      }
+    } catch {
+      /* ignore URL or sessionStorage errors */
+    }
+  }, []);
+
+  const openJoinModal = useCallback((code?: string) => {
+    if (code) {
+      const clean = extractJoinCode(code);
+      if (clean) {
+        setPendingJoinCode(clean);
+        try {
+          sessionStorage.setItem(PENDING_JOIN_KEY, clean);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    setJoinModalOpen(true);
+  }, []);
+
+  const clearPendingJoinCode = useCallback(() => {
+    setPendingJoinCode(null);
+    try {
+      sessionStorage.removeItem(PENDING_JOIN_KEY);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const closeJoinModal = useCallback(() => {
+    setJoinModalOpen(false);
+  }, []);
+
+  // Re-open join modal automatically right after login when an invite code is pending
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const saved = sessionStorage.getItem(PENDING_JOIN_KEY);
+      if (saved) {
+        setPendingJoinCode(saved);
+        setJoinModalOpen(true);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [user]);
+
   // Supabase Auth listener
   const syncCloudWithUser = useCallback(
     async (activeUser: User, silent = false) => {
@@ -353,6 +457,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         const defaultBudgets = createEmptyState().budgets;
         const cloud = await loadCloudData(activeUser, defaultBudgets);
         setDebtsTableReady(cloud.debtsTableReady);
+        setSharedCollabReady(cloud.sharedCollabReady);
         setState((prev) => ({
           ...prev,
           banks: cloud.banks,
@@ -580,7 +685,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const remainingMonthlySavingsNeed = useMemo(() => {
     const monthlyNeed = state.goals.reduce((sum, g) => {
       const rec = computeMonthlyRecommendation(g.target, g.current, g.deadline);
-      return sum + (g.isShared ? Math.round(rec.monthly / 2) : rec.monthly);
+      const memberCount = g.isShared ? Math.max(1, g.partners?.length ?? 1) : 1;
+      return sum + Math.round(rec.monthly / memberCount);
     }, 0);
     const savedThisMonth = state.transactions
       .filter((t) => t.type === 'saving_deposit' && t.date.startsWith(getCurrentYearMonth()))
@@ -682,12 +788,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                 const delta = target.type === 'saving_deposit' ? -target.amount : target.amount;
                 const nextCurrent = Math.max(0, g.current + delta);
                 const nextPartners =
-                  g.isShared && g.partners && target.partnerName
-                    ? g.partners.map((p) =>
-                        p.name === target.partnerName
-                          ? { ...p, contributed: Math.max(0, p.contributed + delta) }
-                          : p
-                      )
+                  g.isShared && g.partners
+                    ? g.partners.map((p) => {
+                        const match = user && p.userId ? p.userId === user.id : target.partnerName ? p.name === target.partnerName : false;
+                        return match ? { ...p, contributed: Math.max(0, p.contributed + delta) } : p;
+                      })
                     : g.partners;
                 return { ...g, current: nextCurrent, partners: nextPartners };
               })
@@ -698,10 +803,26 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           transactions: prev.transactions.filter((t) => t.id !== id),
         };
       });
-      if (user) await cloudDeleteTx(user, id);
+      if (user) {
+        await cloudDeleteTx(user, id);
+        if (target?.goalId && (target.type === 'saving_deposit' || target.type === 'saving_withdraw')) {
+          const targetGoal = state.goals.find((g) => g.id === target.goalId);
+          if (targetGoal?.isShared && isUuid(targetGoal.id)) {
+            const delta = target.type === 'saving_deposit' ? -target.amount : target.amount;
+            const ok = await cloudRecordSharedGoalDelta(targetGoal.id, delta, getUserDisplayName(user));
+            if (!ok && targetGoal.isOwner !== false) {
+              await cloudSaveGoal(
+                user,
+                { ...targetGoal, current: Math.max(0, targetGoal.current + delta) },
+                true
+              );
+            }
+          }
+        }
+      }
       showToast('Transaksi dihapus');
     },
-    [state.transactions, user, showToast]
+    [state.transactions, state.goals, user, showToast]
   );
 
   const addQuickBatch = useCallback(
@@ -751,11 +872,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }));
       if (user) {
         const cloudId = await cloudSaveGoal(user, goal, isEdit);
+        const resolvedId = cloudId ?? tempId;
         if (cloudId && cloudId !== tempId) {
           setState((prev) => ({
             ...prev,
-            goals: prev.goals.map((g) => (g.id === tempId ? { ...g, id: cloudId } : g)),
+            goals: prev.goals.map((g) => (g.id === tempId ? { ...g, id: cloudId, isOwner: true } : g)),
           }));
+        }
+        if (goal.isShared && isUuid(resolvedId)) {
+          await cloudEnsureOwnerMember(user, resolvedId, getUserDisplayName(user), goal.current);
         }
       }
       showToast(isEdit ? 'Target tabungan diperbarui' : 'Target tabungan baru dibuat');
@@ -776,16 +901,21 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     async (goalId: string, amount: number, wallet: string, note: string, partnerName?: string) => {
       const goal = state.goals.find((g) => g.id === goalId);
       if (!goal || amount <= 0) return;
+      const myName = user ? getUserDisplayName(user) : undefined;
+      const activeContributor = partnerName || myName;
+      const nextPartners =
+        goal.isShared && goal.partners
+          ? goal.partners.some((p) => (user && p.userId ? p.userId === user.id : activeContributor ? p.name === activeContributor : false))
+            ? goal.partners.map((p) => {
+                const match = user && p.userId ? p.userId === user.id : activeContributor ? p.name === activeContributor : false;
+                return match ? { ...p, contributed: p.contributed + amount } : p;
+              })
+            : goal.partners.map((p, idx) => (idx === 0 ? { ...p, contributed: p.contributed + amount } : p))
+          : goal.partners;
       const nextGoal: SavingsGoal = {
         ...goal,
         current: goal.current + amount,
-        partners:
-          goal.isShared && goal.partners
-            ? goal.partners.map((p, idx) => {
-                const match = partnerName ? p.name === partnerName : idx === 0;
-                return match ? { ...p, contributed: p.contributed + amount } : p;
-              })
-            : goal.partners,
+        partners: nextPartners,
       };
       setState((prev) => ({
         ...prev,
@@ -799,9 +929,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         date: getTodayISO(),
         note: note.trim() || `Setor ${goal.name}`,
         goalId,
-        partnerName,
+        partnerName: activeContributor,
       });
-      if (user) await cloudSaveGoal(user, nextGoal, true);
+      if (user) {
+        if (goal.isShared && isUuid(goal.id)) {
+          const ok = await cloudRecordSharedGoalDelta(goal.id, amount, myName);
+          if (!ok && goal.isOwner !== false) {
+            await cloudSaveGoal(user, nextGoal, true);
+          }
+        } else {
+          await cloudSaveGoal(user, nextGoal, true);
+        }
+      }
       showToast(`Setoran ke ${goal.name} tercatat`);
     },
     [state.goals, addTransaction, user, showToast]
@@ -812,9 +951,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const goal = state.goals.find((g) => g.id === goalId);
       if (!goal || amount <= 0) return;
       const safeAmt = Math.min(amount, goal.current);
+      const myName = user ? getUserDisplayName(user) : undefined;
+      const nextPartners =
+        goal.isShared && goal.partners
+          ? goal.partners.map((p) => {
+              const match = user && p.userId ? p.userId === user.id : false;
+              return match ? { ...p, contributed: Math.max(0, p.contributed - safeAmt) } : p;
+            })
+          : goal.partners;
       const nextGoal: SavingsGoal = {
         ...goal,
         current: Math.max(0, goal.current - safeAmt),
+        partners: nextPartners,
       };
       setState((prev) => ({
         ...prev,
@@ -828,11 +976,91 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         date: getTodayISO(),
         note: note.trim() || `Tarik ${goal.name}`,
         goalId,
+        partnerName: myName,
       });
-      if (user) await cloudSaveGoal(user, nextGoal, true);
+      if (user) {
+        if (goal.isShared && isUuid(goal.id)) {
+          const ok = await cloudRecordSharedGoalDelta(goal.id, -safeAmt, myName);
+          if (!ok && goal.isOwner !== false) {
+            await cloudSaveGoal(user, nextGoal, true);
+          }
+        } else {
+          await cloudSaveGoal(user, nextGoal, true);
+        }
+      }
       showToast(`Penarikan dari ${goal.name} tercatat`);
     },
     [state.goals, addTransaction, user, showToast]
+  );
+
+  const createGoalInvite = useCallback(
+    async (goalId: string, rotate = false) => {
+      if (!user) return { error: 'Silakan masuk ke akun Cloud terlebih dahulu.' };
+      const res = await cloudCreateGoalInvite(goalId, getUserDisplayName(user), rotate);
+      if (res.code) {
+        setState((prev) => ({
+          ...prev,
+          goals: prev.goals.map((g) =>
+            g.id === goalId ? { ...g, isShared: true, isOwner: true, inviteCode: res.code } : g
+          ),
+        }));
+        await syncCloudWithUser(user, true);
+      }
+      return res;
+    },
+    [user, syncCloudWithUser]
+  );
+
+  const revokeGoalInvite = useCallback(
+    async (goalId: string) => {
+      if (!user) return { ok: false, error: 'Silakan masuk ke akun Cloud terlebih dahulu.' };
+      const res = await cloudRevokeGoalInvite(goalId);
+      if (res.ok) {
+        setState((prev) => ({
+          ...prev,
+          goals: prev.goals.map((g) => (g.id === goalId ? { ...g, inviteCode: undefined } : g)),
+        }));
+        showToast('Link undangan dinonaktifkan');
+      }
+      return res;
+    },
+    [user, showToast]
+  );
+
+  const previewGoalInvite = useCallback(async (code: string) => {
+    return cloudPreviewGoalInvite(code);
+  }, []);
+
+  const joinGoalByCode = useCallback(
+    async (code: string, displayName: string) => {
+      if (!user) return { ok: false, error: 'Silakan masuk ke akun Cloud terlebih dahulu.' };
+      const res = await cloudJoinGoalByCode(code, displayName);
+      if (res.ok) {
+        clearPendingJoinCode();
+        await syncCloudWithUser(user, true);
+        showToast(res.goalName ? `Berhasil bergabung ke ${res.goalName}` : 'Berhasil bergabung ke tabungan bersama');
+      }
+      return res;
+    },
+    [user, clearPendingJoinCode, syncCloudWithUser, showToast]
+  );
+
+  const leaveSharedGoal = useCallback(
+    async (goalId: string): Promise<boolean> => {
+      if (!user) return false;
+      const res = await cloudLeaveSharedGoal(goalId);
+      if (!res.ok) {
+        showToast(res.error || 'Gagal keluar dari tabungan bersama');
+        return false;
+      }
+      setState((prev) => ({
+        ...prev,
+        goals: prev.goals.filter((g) => g.id !== goalId),
+      }));
+      showToast('Berhasil keluar dari tabungan bersama');
+      return true;
+    },
+    [user, showToast]
   );
 
   // CRUD Categories / Budgets
@@ -1205,10 +1433,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           debts: Array.isArray(parsed.debts) ? parsed.debts : [],
           paydayPlan: parsed.paydayPlan ? { ...def.paydayPlan, ...parsed.paydayPlan } : def.paydayPlan,
           security: parsed.security ? { ...def.security, ...parsed.security } : def.security,
-          sharedPartnerNames:
-            Array.isArray(parsed.sharedPartnerNames) && parsed.sharedPartnerNames.length === 2
-              ? [parsed.sharedPartnerNames[0], parsed.sharedPartnerNames[1]]
-              : def.sharedPartnerNames,
+          sharedPartnerNames: Array.isArray(parsed.sharedPartnerNames)
+            ? parsed.sharedPartnerNames.filter((x): x is string => typeof x === 'string')
+            : [],
         };
         setState(nextState);
         if (user) await cloudReplaceAllData(user, nextState);
@@ -1261,6 +1488,17 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     user,
     cloudSyncing,
     debtsTableReady,
+    sharedCollabReady,
+    pendingJoinCode,
+    joinModalOpen,
+    openJoinModal,
+    closeJoinModal,
+    clearPendingJoinCode,
+    createGoalInvite,
+    revokeGoalInvite,
+    previewGoalInvite,
+    joinGoalByCode,
+    leaveSharedGoal,
     signInEmail,
     signUpEmail,
     signInGoogle,

@@ -25,6 +25,7 @@ export function AccountPage() {
     user,
     cloudSyncing,
     debtsTableReady,
+    sharedCollabReady,
     signInEmail,
     signUpEmail,
     signInGoogle,
@@ -107,9 +108,11 @@ export function AccountPage() {
             </h2>
             <p className="text-[11px] text-ink-muted leading-relaxed mt-0.5">
               {user
-                ? debtsTableReady
-                  ? 'Semua data termasuk Utang & Piutang tersinkron otomatis ke Cloud Supabase.'
-                  : '5 tabel inti tersinkron. Jalankan migrasi SQL opsional untuk menyinkronkan Utang & Piutang ke Cloud.'
+                ? debtsTableReady && sharedCollabReady
+                  ? 'Semua data termasuk Utang/Piutang & undangan Tabungan Bersama tersinkron ke Cloud Supabase.'
+                  : !sharedCollabReady
+                    ? '5 tabel inti tersinkron. Jalankan migrasi SQL 002 untuk mengaktifkan undangan Tabungan Bersama lintas-akun.'
+                    : '5 tabel inti tersinkron. Jalankan migrasi SQL opsional untuk menyinkronkan Utang & Piutang ke Cloud.'
                 : 'Masuk untuk menyinkronkan data keuangan & tabungan bersama lewat Cloud Supabase antar HP dan laptop.'}
             </p>
           </div>
@@ -258,8 +261,10 @@ export function AccountPage() {
             </div>
             <div className="py-2.5 flex items-center justify-between gap-2">
               <span className="text-ink-muted">Tabungan Bersama</span>
-              <span className="font-semibold text-status-success">
-                {state.sharedPartnerNames.join(' & ')} · Aktif
+              <span className="font-semibold text-ink">
+                {state.goals.filter((g) => g.isShared).length > 0
+                  ? `${state.goals.filter((g) => g.isShared).length} target aktif`
+                  : 'Belum ada target bersama'}
               </span>
             </div>
             {!isNative && (

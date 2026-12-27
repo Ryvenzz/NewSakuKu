@@ -33,6 +33,8 @@ export interface ExpenseCategory {
 export interface SavingsPartner {
   name: string;
   contributed: number;
+  userId?: string;
+  role?: 'owner' | 'member';
 }
 
 export interface SavingsGoal {
@@ -43,6 +45,8 @@ export interface SavingsGoal {
   deadline: string; // YYYY-MM-DD
   color: string;
   isShared?: boolean;
+  isOwner?: boolean;
+  inviteCode?: string;
   partners?: SavingsPartner[];
 }
 
@@ -108,7 +112,7 @@ export interface FinanceState {
   debts: DebtItem[];
   paydayPlan: PaydayPlan;
   security: SecuritySettings;
-  sharedPartnerNames: [string, string];
+  sharedPartnerNames: string[];
 }
 
 export interface QuickParsedItem {

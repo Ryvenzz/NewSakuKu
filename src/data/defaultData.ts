@@ -119,7 +119,7 @@ export function createEmptyState(): FinanceState {
       pinEnabled: false,
       pinHash: '',
     },
-    sharedPartnerNames: ['Saya', 'Pasangan'],
+    sharedPartnerNames: [],
   };
 }
 
@@ -144,16 +144,17 @@ export function createSampleState(): FinanceState {
     },
     goals: [
       {
-        id: 'goal-nikah',
-        name: 'Biaya Nikah',
-        target: 100_000_000,
-        current: 42_000_000,
+        id: 'goal-liburan-tim',
+        name: 'Liburan Bali Bareng',
+        target: 24_000_000,
+        current: 12_000_000,
         deadline: `${Number(ym.slice(0, 4)) + 1}-10-30`,
         color: 'moss',
         isShared: true,
         partners: [
-          { name: 'Raka', contributed: 23_000_000 },
-          { name: 'Nadya', contributed: 19_000_000 },
+          { name: 'Andi', contributed: 4_500_000 },
+          { name: 'Budi', contributed: 3_800_000 },
+          { name: 'Citra', contributed: 3_700_000 },
         ],
       },
       {
@@ -203,9 +204,9 @@ export function createSampleState(): FinanceState {
         category: 'Tabungan',
         wallet: 'Mandiri',
         date: `${ym}-23`,
-        note: 'Setor Biaya Nikah',
-        goalId: 'goal-nikah',
-        partnerName: 'Raka',
+        note: 'Setor Liburan Bali Bareng',
+        goalId: 'goal-liburan-tim',
+        partnerName: 'Andi',
         createdAt: Date.now() - 1000 * 60 * 60 * 36,
       },
       {
@@ -503,6 +504,6 @@ export function createSampleState(): FinanceState {
       pinEnabled: false,
       pinHash: '',
     },
-    sharedPartnerNames: ['Raka', 'Nadya'],
+    sharedPartnerNames: [],
   };
 }

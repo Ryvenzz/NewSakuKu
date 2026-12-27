@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import type {
   DebtItem,
@@ -18,6 +19,51 @@ const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ||
 const supabaseKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || FALLBACK_KEY;
 
 export const NATIVE_AUTH_REDIRECT_URL = 'com.ryvenzz.sakuku://auth-callback';
+export const PUBLIC_WEB_APP_URL = 'https://ryvenzz.github.io/NewSakuKu/';
+
+export function buildGoalInviteUrl(code: string): string {
+  const cleanCode = code.trim().toUpperCase();
+  const baseUrl =
+    Capacitor.isNativePlatform() || typeof window === 'undefined'
+      ? PUBLIC_WEB_APP_URL
+      : `${window.location.origin}${window.location.pathname}`;
+  const url = new URL(baseUrl);
+  url.searchParams.set('join', cleanCode);
+  return url.toString();
+}
+
+export function extractJoinCode(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return '';
+  try {
+    if (trimmed.includes('://') || trimmed.includes('join=')) {
+      const normalized = trimmed.includes('://')
+        ? trimmed
+        : `https://example.local/${trimmed.startsWith('?') ? trimmed : `?${trimmed}`}`;
+      const parsed = new URL(normalized);
+      const fromParam = parsed.searchParams.get('join');
+      if (fromParam) return fromParam.trim().toUpperCase();
+    }
+  } catch {
+    /* fallback to raw string */
+  }
+  return trimmed.toUpperCase();
+}
+
+function isMissingCollabSchemaError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const code = error.code ?? '';
+  const msg = (error.message ?? '').toLowerCase();
+  return (
+    code === '42883' ||
+    code === '42P01' ||
+    code === 'PGRST202' ||
+    code === 'PGRST205' ||
+    msg.includes('does not exist') ||
+    msg.includes('could not find the function') ||
+    msg.includes('could not find the table')
+  );
+}
 
 export const supabase: SupabaseClient | null =
   supabaseUrl && supabaseKey
@@ -40,6 +86,7 @@ export interface CloudLoadResult {
   recurring: RecurringRule[];
   debts?: DebtItem[];
   debtsTableReady: boolean;
+  sharedCollabReady: boolean;
 }
 
 export async function loadCloudData(user: User, defaultBudgets: Record<string, number>): Promise<CloudLoadResult> {
@@ -120,6 +167,66 @@ export async function loadCloudData(user: User, defaultBudgets: Record<string, n
     debtsTableReady = false;
   }
 
+  // Optional shared goals collaboration tables (gracefully ignored if migration 002 not applied yet)
+  let sharedCollabReady = false;
+  const membersByGoal: Record<string, SavingsPartner[]> = {};
+  const inviteByGoal: Record<string, string> = {};
+  const goalIds = goals.map((g) => g.id).filter((id): id is string => typeof id === 'string' && id.length > 0);
+  if (goalIds.length > 0) {
+    try {
+      const mRes = await supabase
+        .from('shared_goal_members')
+        .select('goal_id, user_id, display_name, role, contributed_amount, joined_at')
+        .in('goal_id', goalIds)
+        .order('joined_at', { ascending: true });
+      if (!mRes.error && Array.isArray(mRes.data)) {
+        sharedCollabReady = true;
+        for (const row of mRes.data) {
+          const gid = String(row.goal_id);
+          if (!membersByGoal[gid]) membersByGoal[gid] = [];
+          membersByGoal[gid].push({
+            userId: String(row.user_id),
+            name: String(row.display_name || 'Anggota'),
+            role: row.role === 'owner' ? 'owner' : 'member',
+            contributed: Number(row.contributed_amount) || 0,
+          });
+        }
+        // Put owner first consistently
+        for (const gid of Object.keys(membersByGoal)) {
+          membersByGoal[gid].sort((a, b) => {
+            if (a.role === b.role) return 0;
+            return a.role === 'owner' ? -1 : 1;
+          });
+        }
+      }
+
+      const ownGoalIds = goals.filter((g) => g.user_id === user.id).map((g) => g.id as string);
+      if (ownGoalIds.length > 0) {
+        const iRes = await supabase
+          .from('shared_goal_invites')
+          .select('goal_id, code, is_active, created_at')
+          .in('goal_id', ownGoalIds)
+          .eq('is_active', true)
+          .order('created_at', { ascending: false });
+        if (!iRes.error && Array.isArray(iRes.data)) {
+          for (const inv of iRes.data) {
+            const gid = String(inv.goal_id);
+            if (!inviteByGoal[gid] && inv.code) inviteByGoal[gid] = String(inv.code);
+          }
+        }
+      }
+    } catch {
+      sharedCollabReady = false;
+    }
+  } else {
+    try {
+      const probe = await supabase.from('shared_goal_members').select('goal_id').limit(1);
+      if (!probe.error) sharedCollabReady = true;
+    } catch {
+      sharedCollabReady = false;
+    }
+  }
+
   return {
     banks: wallets.map((w) => w.name),
     expenseCategories: categories.map((c) => ({
@@ -128,16 +235,23 @@ export async function loadCloudData(user: User, defaultBudgets: Record<string, n
       color: c.color || '#1F4800',
     })),
     budgets: budgetsMap,
-    goals: goals.map((g) => ({
-      id: g.id,
-      name: g.name,
-      target: Number(g.target_amount) || 0,
-      current: Number(g.current_amount) || 0,
-      deadline: g.deadline || '',
-      color: g.color || 'moss',
-      isShared: Boolean(g.is_shared),
-      partners: Array.isArray(g.partners_json) ? (g.partners_json as SavingsPartner[]) : undefined,
-    })),
+    goals: goals.map((g) => {
+      const isOwner = g.user_id === user.id;
+      const collabMembers = membersByGoal[g.id];
+      const fallbackPartners = Array.isArray(g.partners_json) ? (g.partners_json as SavingsPartner[]) : undefined;
+      return {
+        id: g.id,
+        name: g.name,
+        target: Number(g.target_amount) || 0,
+        current: Number(g.current_amount) || 0,
+        deadline: g.deadline || '',
+        color: g.color || 'moss',
+        isShared: Boolean(g.is_shared) || Boolean(collabMembers && collabMembers.length > 0) || !isOwner,
+        isOwner,
+        inviteCode: isOwner ? inviteByGoal[g.id] : undefined,
+        partners: collabMembers && collabMembers.length > 0 ? collabMembers : fallbackPartners,
+      };
+    }),
     transactions: txs.map((t) => ({
       id: t.id,
       type: t.type,
@@ -165,6 +279,7 @@ export async function loadCloudData(user: User, defaultBudgets: Record<string, n
     })),
     debts,
     debtsTableReady,
+    sharedCollabReady,
   };
 }
 
@@ -319,6 +434,183 @@ export async function cloudSaveGoal(user: User, goal: SavingsGoal, isEdit: boole
 export async function cloudDeleteGoal(user: User, goalId: string): Promise<void> {
   if (!supabase || !isUuid(goalId)) return;
   await supabase.from('savings_goals').delete().eq('id', goalId).eq('user_id', user.id);
+}
+
+export async function cloudEnsureOwnerMember(
+  user: User,
+  goalId: string,
+  ownerName: string,
+  initialAmount: number
+): Promise<void> {
+  if (!supabase || !isUuid(goalId)) return;
+  try {
+    await supabase.from('shared_goal_members').upsert(
+      {
+        goal_id: goalId,
+        user_id: user.id,
+        display_name: ownerName.trim() || 'Pemilik',
+        role: 'owner',
+        contributed_amount: Math.max(0, Number(initialAmount) || 0),
+      },
+      { onConflict: 'goal_id,user_id', ignoreDuplicates: true }
+    );
+  } catch {
+    /* ignore if migration 002 not applied yet */
+  }
+}
+
+export async function cloudCreateGoalInvite(
+  goalId: string,
+  ownerName: string,
+  rotate = false
+): Promise<{ code?: string; error?: string; migrationMissing?: boolean }> {
+  if (!supabase) return { error: 'Supabase belum tersedia.' };
+  if (!isUuid(goalId)) return { error: 'Target belum tersinkron ke Cloud.' };
+  const { data, error } = await supabase.rpc('create_shared_goal_invite', {
+    p_goal_id: goalId,
+    p_owner_name: ownerName.trim() || 'Pemilik',
+    p_rotate: rotate,
+  });
+  if (error) {
+    if (isMissingCollabSchemaError(error)) {
+      return {
+        migrationMissing: true,
+        error: 'Migrasi SQL 002_shared_goals_collab.sql belum dijalankan di Supabase.',
+      };
+    }
+    return { error: error.message };
+  }
+  const code = data && typeof data === 'object' ? (data as { code?: string }).code : undefined;
+  if (!code) return { error: 'Kode undangan gagal dibuat.' };
+  return { code };
+}
+
+export async function cloudRevokeGoalInvite(
+  goalId: string
+): Promise<{ ok: boolean; error?: string; migrationMissing?: boolean }> {
+  if (!supabase) return { ok: false, error: 'Supabase belum tersedia.' };
+  if (!isUuid(goalId)) return { ok: false, error: 'Target belum tersinkron ke Cloud.' };
+  const { error } = await supabase.rpc('revoke_shared_goal_invites', { p_goal_id: goalId });
+  if (error) {
+    if (isMissingCollabSchemaError(error)) {
+      return {
+        ok: false,
+        migrationMissing: true,
+        error: 'Migrasi SQL 002_shared_goals_collab.sql belum dijalankan di Supabase.',
+      };
+    }
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+export interface GoalInvitePreview {
+  found: boolean;
+  goalId?: string;
+  goalName?: string;
+  targetAmount?: number;
+  currentAmount?: number;
+  deadline?: string;
+  memberCount?: number;
+  alreadyMember?: boolean;
+  error?: string;
+  migrationMissing?: boolean;
+}
+
+export async function cloudPreviewGoalInvite(code: string): Promise<GoalInvitePreview> {
+  if (!supabase) return { found: false, error: 'Supabase belum tersedia.' };
+  const cleanCode = extractJoinCode(code);
+  if (!cleanCode) return { found: false, error: 'Masukkan kode atau link undangan.' };
+  const { data, error } = await supabase.rpc('preview_shared_goal_invite', {
+    p_code: cleanCode,
+  });
+  if (error) {
+    if (isMissingCollabSchemaError(error)) {
+      return {
+        found: false,
+        migrationMissing: true,
+        error: 'Migrasi SQL 002_shared_goals_collab.sql belum dijalankan di Supabase.',
+      };
+    }
+    return { found: false, error: error.message };
+  }
+  const obj = (data ?? {}) as Record<string, unknown>;
+  if (!obj.found) {
+    return { found: false, error: 'Kode undangan tidak ditemukan atau sudah dinonaktifkan.' };
+  }
+  return {
+    found: true,
+    goalId: String(obj.goal_id ?? ''),
+    goalName: String(obj.goal_name ?? ''),
+    targetAmount: Number(obj.target_amount) || 0,
+    currentAmount: Number(obj.current_amount) || 0,
+    deadline: typeof obj.deadline === 'string' ? obj.deadline : '',
+    memberCount: Number(obj.member_count) || 1,
+    alreadyMember: Boolean(obj.already_member),
+  };
+}
+
+export async function cloudJoinGoalByCode(
+  code: string,
+  displayName: string
+): Promise<{ ok: boolean; goalId?: string; goalName?: string; error?: string; migrationMissing?: boolean }> {
+  if (!supabase) return { ok: false, error: 'Supabase belum tersedia.' };
+  const cleanCode = extractJoinCode(code);
+  if (!cleanCode) return { ok: false, error: 'Kode undangan tidak valid.' };
+  const { data, error } = await supabase.rpc('join_shared_goal_by_code', {
+    p_code: cleanCode,
+    p_display_name: displayName.trim() || 'Anggota',
+  });
+  if (error) {
+    if (isMissingCollabSchemaError(error)) {
+      return {
+        ok: false,
+        migrationMissing: true,
+        error: 'Migrasi SQL 002_shared_goals_collab.sql belum dijalankan di Supabase.',
+      };
+    }
+    return { ok: false, error: error.message };
+  }
+  const obj = (data ?? {}) as Record<string, unknown>;
+  return {
+    ok: true,
+    goalId: typeof obj.goal_id === 'string' ? obj.goal_id : undefined,
+    goalName: typeof obj.goal_name === 'string' ? obj.goal_name : undefined,
+  };
+}
+
+export async function cloudRecordSharedGoalDelta(
+  goalId: string,
+  delta: number,
+  displayName?: string
+): Promise<boolean> {
+  if (!supabase || !isUuid(goalId)) return false;
+  try {
+    const { error } = await supabase.rpc('record_shared_goal_delta', {
+      p_goal_id: goalId,
+      p_delta: delta,
+      p_display_name: displayName ?? null,
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function cloudLeaveSharedGoal(goalId: string): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: 'Supabase belum tersedia.' };
+  if (!isUuid(goalId)) return { ok: false, error: 'Target tidak valid.' };
+  const { error } = await supabase.rpc('leave_shared_goal', { p_goal_id: goalId });
+  if (error) {
+    if (isMissingCollabSchemaError(error)) {
+      return {
+        ok: false,
+        error: 'Migrasi SQL 002_shared_goals_collab.sql belum dijalankan di Supabase.',
+      };
+    }
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
 }
 
 export async function cloudUpsertRecurring(user: User, rule: RecurringRule): Promise<string | null> {

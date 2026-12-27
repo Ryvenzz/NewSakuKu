@@ -259,7 +259,7 @@ export function DebtsPanel() {
             <input
               type="text"
               required
-              placeholder="cth: Talangan kopi tim - Raka"
+              placeholder="cth: Talangan kopi tim"
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
               className="mt-1 w-full rounded-input border border-outline bg-surface-low px-3 py-2 text-xs text-ink"

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { BottomNav } from './components/BottomNav';
+import { JoinGoalModal } from './components/JoinGoalModal';
 import { PinLockOverlay } from './components/PinLockOverlay';
 import { FinanceProvider, useFinance } from './store/FinanceContext';
 import { registerAndroidBackHandler, syncNativeStatusBar } from './utils/nativeShell';
@@ -53,6 +54,7 @@ function AppShell() {
         )}
 
         <BottomNav />
+        <JoinGoalModal />
 
         {toast && (
           <div
