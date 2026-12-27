@@ -1,0 +1,423 @@
+import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import type {
+  DebtItem,
+  ExpenseCategory,
+  FinanceState,
+  RecurringRule,
+  SavingsGoal,
+  SavingsPartner,
+  Transaction,
+} from '../types/finance';
+import { DEFAULT_BANKS, DEFAULT_EXPENSE_CATEGORIES } from '../data/defaultData';
+import { getTodayISO, isUuid } from '../utils/format';
+
+const FALLBACK_URL = 'https://edwiowzqirtregxqzscn.supabase.co';
+const FALLBACK_KEY = 'sb_publishable_hJNME_pJMBlLqhwJ6LAjtA_gUBYdLFV';
+
+const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || FALLBACK_URL;
+const supabaseKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || FALLBACK_KEY;
+
+export const supabase: SupabaseClient | null =
+  supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+
+export interface CloudLoadResult {
+  banks: string[];
+  expenseCategories: ExpenseCategory[];
+  budgets: Record<string, number>;
+  goals: SavingsGoal[];
+  transactions: Transaction[];
+  recurring: RecurringRule[];
+  debts?: DebtItem[];
+  debtsTableReady: boolean;
+}
+
+export async function loadCloudData(user: User, defaultBudgets: Record<string, number>): Promise<CloudLoadResult> {
+  if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+
+  const [wRes, cRes, gRes, tRes, rRes] = await Promise.all([
+    supabase.from('wallets').select('*').order('sort_order', { ascending: true }),
+    supabase.from('categories').select('*').order('sort_order', { ascending: true }),
+    supabase.from('savings_goals').select('*').order('created_at', { ascending: true }),
+    supabase.from('transactions').select('*').order('tx_date', { ascending: false }).order('created_at', { ascending: false }),
+    supabase.from('recurring_transactions').select('*').order('next_due_date', { ascending: true }),
+  ]);
+
+  if (wRes.error || cRes.error || gRes.error || tRes.error) {
+    throw wRes.error || cRes.error || gRes.error || tRes.error;
+  }
+
+  let wallets = wRes.data ?? [];
+  let categories = cRes.data ?? [];
+  const goals = gRes.data ?? [];
+  const txs = tRes.data ?? [];
+
+  if (wallets.length === 0) {
+    const insW = await supabase
+      .from('wallets')
+      .insert(DEFAULT_BANKS.map((name, i) => ({ user_id: user.id, name, sort_order: i })))
+      .select();
+    if (!insW.error && insW.data) wallets = insW.data;
+  }
+
+  if (categories.length === 0) {
+    const insC = await supabase
+      .from('categories')
+      .insert(
+        DEFAULT_EXPENSE_CATEGORIES.map((c, i) => ({
+          user_id: user.id,
+          name: c.id,
+          icon: c.icon,
+          color: c.color,
+          monthly_limit: defaultBudgets[c.id] || 0,
+          sort_order: i,
+        }))
+      )
+      .select();
+    if (!insC.error && insC.data) categories = insC.data;
+  }
+
+  const budgetsMap: Record<string, number> = {};
+  for (const c of categories) {
+    budgetsMap[c.name] = Number(c.monthly_limit) || 0;
+  }
+
+  const recurringRows = !rRes.error && Array.isArray(rRes.data) ? rRes.data : [];
+
+  // Optional debts table (gracefully ignored if migration 001 has not been applied yet)
+  let debts: DebtItem[] | undefined;
+  let debtsTableReady = false;
+  try {
+    const dRes = await supabase.from('debts').select('*').order('due_date', { ascending: true });
+    if (!dRes.error && Array.isArray(dRes.data)) {
+      debtsTableReady = true;
+      debts = dRes.data.map((d) => ({
+        id: d.id,
+        type: d.type === 'debt' ? 'debt' : 'receivable',
+        title: d.title,
+        party: d.party || '',
+        amount: Number(d.amount) || 0,
+        dueDate: d.due_date || getTodayISO(),
+        wallet: d.wallet || 'Tunai',
+        status: d.status === 'paid' ? 'paid' : 'open',
+        installmentCurrent: d.installment_current ?? undefined,
+        installmentTotal: d.installment_total ?? undefined,
+        note: d.note || '',
+        createdAt: d.created_at ? new Date(d.created_at).getTime() : Date.now(),
+      }));
+    }
+  } catch {
+    debtsTableReady = false;
+  }
+
+  return {
+    banks: wallets.map((w) => w.name),
+    expenseCategories: categories.map((c) => ({
+      id: c.name,
+      icon: c.icon || 'tag',
+      color: c.color || '#1F4800',
+    })),
+    budgets: budgetsMap,
+    goals: goals.map((g) => ({
+      id: g.id,
+      name: g.name,
+      target: Number(g.target_amount) || 0,
+      current: Number(g.current_amount) || 0,
+      deadline: g.deadline || '',
+      color: g.color || 'moss',
+      isShared: Boolean(g.is_shared),
+      partners: Array.isArray(g.partners_json) ? (g.partners_json as SavingsPartner[]) : undefined,
+    })),
+    transactions: txs.map((t) => ({
+      id: t.id,
+      type: t.type,
+      amount: Number(t.amount) || 0,
+      adminFee: Number(t.admin_fee) || 0,
+      category: t.category,
+      wallet: t.wallet,
+      toWallet: t.to_wallet || undefined,
+      date: t.tx_date,
+      note: t.note || '',
+      goalId: t.goal_id || undefined,
+      createdAt: t.created_at ? new Date(t.created_at).getTime() : Date.now(),
+    })),
+    recurring: recurringRows.map((r) => ({
+      id: r.id,
+      type: r.type === 'income' ? 'income' : 'expense',
+      name: r.name,
+      amount: Number(r.amount) || 0,
+      category: r.category || 'Lainnya',
+      wallet: r.wallet || (wallets[0]?.name ?? 'Tunai'),
+      frequency: r.frequency || 'monthly',
+      nextDueDate: r.next_due_date || getTodayISO(),
+      remindDaysBefore: Number.isFinite(Number(r.remind_days_before)) ? Number(r.remind_days_before) : 7,
+      isActive: r.is_active !== false,
+    })),
+    debts,
+    debtsTableReady,
+  };
+}
+
+export async function cloudInsertTx(user: User, tx: Transaction): Promise<string | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('transactions')
+    .insert({
+      user_id: user.id,
+      type: tx.type,
+      amount: Number(tx.amount) || 0,
+      admin_fee: Number(tx.adminFee) || 0,
+      category: tx.category,
+      wallet: tx.wallet,
+      to_wallet: tx.toWallet || null,
+      tx_date: tx.date,
+      note: tx.note || '',
+      goal_id: tx.goalId && isUuid(tx.goalId) ? tx.goalId : null,
+    })
+    .select('id')
+    .single();
+  if (error || !data) return null;
+  return data.id as string;
+}
+
+export async function cloudUpdateTx(user: User, tx: Transaction): Promise<void> {
+  if (!supabase || !isUuid(tx.id)) return;
+  await supabase
+    .from('transactions')
+    .update({
+      type: tx.type,
+      amount: Number(tx.amount) || 0,
+      admin_fee: Number(tx.adminFee) || 0,
+      category: tx.category,
+      wallet: tx.wallet,
+      to_wallet: tx.toWallet || null,
+      tx_date: tx.date,
+      note: tx.note || '',
+    })
+    .eq('id', tx.id)
+    .eq('user_id', user.id);
+}
+
+export async function cloudDeleteTx(user: User, txId: string): Promise<void> {
+  if (!supabase || !isUuid(txId)) return;
+  await supabase.from('transactions').delete().eq('id', txId).eq('user_id', user.id);
+}
+
+export async function cloudAddBank(user: User, name: string, sortOrder: number): Promise<void> {
+  if (!supabase) return;
+  await supabase.from('wallets').insert({ user_id: user.id, name, sort_order: sortOrder });
+}
+
+export async function cloudRenameBank(user: User, oldName: string, newName: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase
+    .from('wallets')
+    .update({ name: newName })
+    .eq('user_id', user.id)
+    .eq('name', oldName);
+  if (!error) {
+    await supabase.from('transactions').update({ wallet: newName }).eq('user_id', user.id).eq('wallet', oldName);
+    await supabase.from('transactions').update({ to_wallet: newName }).eq('user_id', user.id).eq('to_wallet', oldName);
+  }
+}
+
+export async function cloudDeleteBank(user: User, name: string): Promise<void> {
+  if (!supabase) return;
+  await supabase.from('wallets').delete().eq('user_id', user.id).eq('name', name);
+}
+
+export async function cloudUpsertCategory(
+  user: User,
+  oldKey: string | null,
+  cat: ExpenseCategory,
+  limit: number,
+  sortOrder: number
+): Promise<void> {
+  if (!supabase) return;
+  if (oldKey) {
+    const { error } = await supabase
+      .from('categories')
+      .update({ name: cat.id, icon: cat.icon, color: cat.color, monthly_limit: limit })
+      .eq('user_id', user.id)
+      .eq('name', oldKey);
+    if (!error && oldKey !== cat.id) {
+      await supabase
+        .from('transactions')
+        .update({ category: cat.id })
+        .eq('user_id', user.id)
+        .eq('category', oldKey);
+    }
+  } else {
+    await supabase.from('categories').insert({
+      user_id: user.id,
+      name: cat.id,
+      icon: cat.icon,
+      color: cat.color,
+      monthly_limit: limit,
+      sort_order: sortOrder,
+    });
+  }
+}
+
+export async function cloudDeleteCategory(user: User, name: string): Promise<void> {
+  if (!supabase) return;
+  await supabase.from('categories').delete().eq('user_id', user.id).eq('name', name);
+}
+
+export async function cloudSaveGoal(user: User, goal: SavingsGoal, isEdit: boolean): Promise<string | null> {
+  if (!supabase) return null;
+  const basePayload = {
+    name: goal.name,
+    target_amount: Number(goal.target) || 0,
+    current_amount: Number(goal.current) || 0,
+    deadline: goal.deadline || null,
+    color: goal.color || 'moss',
+  };
+  const extendedPayload = {
+    ...basePayload,
+    is_shared: Boolean(goal.isShared),
+    partners_json: goal.partners ?? [],
+  };
+
+  if (isEdit && isUuid(goal.id)) {
+    const ext = await supabase
+      .from('savings_goals')
+      .update(extendedPayload)
+      .eq('id', goal.id)
+      .eq('user_id', user.id);
+    if (ext.error) {
+      await supabase.from('savings_goals').update(basePayload).eq('id', goal.id).eq('user_id', user.id);
+    }
+    return goal.id;
+  }
+
+  const ext = await supabase
+    .from('savings_goals')
+    .insert({ user_id: user.id, ...extendedPayload })
+    .select('id')
+    .single();
+  if (!ext.error && ext.data) return ext.data.id as string;
+
+  const fallback = await supabase
+    .from('savings_goals')
+    .insert({ user_id: user.id, ...basePayload })
+    .select('id')
+    .single();
+  return fallback.data ? (fallback.data.id as string) : null;
+}
+
+export async function cloudDeleteGoal(user: User, goalId: string): Promise<void> {
+  if (!supabase || !isUuid(goalId)) return;
+  await supabase.from('savings_goals').delete().eq('id', goalId).eq('user_id', user.id);
+}
+
+export async function cloudUpsertRecurring(user: User, rule: RecurringRule): Promise<string | null> {
+  if (!supabase) return null;
+  const payload = {
+    user_id: user.id,
+    type: rule.type,
+    name: rule.name,
+    amount: rule.amount,
+    category: rule.category,
+    wallet: rule.wallet,
+    frequency: rule.frequency,
+    next_due_date: rule.nextDueDate,
+    remind_days_before: rule.remindDaysBefore,
+    is_active: rule.isActive,
+  };
+  if (isUuid(rule.id)) {
+    await supabase.from('recurring_transactions').update(payload).eq('id', rule.id).eq('user_id', user.id);
+    return rule.id;
+  }
+  const { data } = await supabase.from('recurring_transactions').insert(payload).select('id').single();
+  return data ? (data.id as string) : null;
+}
+
+export async function cloudDeleteRecurring(user: User, id: string): Promise<void> {
+  if (!supabase || !isUuid(id)) return;
+  await supabase.from('recurring_transactions').delete().eq('id', id).eq('user_id', user.id);
+}
+
+export async function cloudUpsertDebt(user: User, debt: DebtItem): Promise<string | null> {
+  if (!supabase) return null;
+  try {
+    const payload = {
+      user_id: user.id,
+      type: debt.type,
+      title: debt.title,
+      party: debt.party,
+      amount: debt.amount,
+      due_date: debt.dueDate,
+      wallet: debt.wallet,
+      status: debt.status,
+      installment_current: debt.installmentCurrent ?? null,
+      installment_total: debt.installmentTotal ?? null,
+      note: debt.note ?? '',
+    };
+    if (isUuid(debt.id)) {
+      const { error } = await supabase.from('debts').update(payload).eq('id', debt.id).eq('user_id', user.id);
+      if (error) return null;
+      return debt.id;
+    }
+    const { data, error } = await supabase.from('debts').insert(payload).select('id').single();
+    if (error || !data) return null;
+    return data.id as string;
+  } catch {
+    return null;
+  }
+}
+
+export async function cloudDeleteDebt(user: User, id: string): Promise<void> {
+  if (!supabase || !isUuid(id)) return;
+  try {
+    await supabase.from('debts').delete().eq('id', id).eq('user_id', user.id);
+  } catch {
+    /* ignore if debts migration not yet run */
+  }
+}
+
+export async function cloudReplaceAllData(user: User, nextState: FinanceState): Promise<void> {
+  if (!supabase) return;
+  await supabase.from('transactions').delete().eq('user_id', user.id);
+  await supabase.from('savings_goals').delete().eq('user_id', user.id);
+  await supabase.from('wallets').delete().eq('user_id', user.id);
+  await supabase.from('categories').delete().eq('user_id', user.id);
+
+  if (nextState.banks.length > 0) {
+    await supabase
+      .from('wallets')
+      .insert(nextState.banks.map((name, i) => ({ user_id: user.id, name, sort_order: i })));
+  }
+  if (nextState.expenseCategories.length > 0) {
+    await supabase.from('categories').insert(
+      nextState.expenseCategories.map((c, i) => ({
+        user_id: user.id,
+        name: c.id,
+        icon: c.icon,
+        color: c.color,
+        monthly_limit: Number(nextState.budgets[c.id]) || 0,
+        sort_order: i,
+      }))
+    );
+  }
+  const goalMap: Record<string, string> = {};
+  for (const g of nextState.goals) {
+    const newId = await cloudSaveGoal(user, g, false);
+    if (newId) goalMap[g.id] = newId;
+  }
+  if (nextState.transactions.length > 0) {
+    await supabase.from('transactions').insert(
+      nextState.transactions.map((t) => ({
+        user_id: user.id,
+        type: t.type,
+        amount: Number(t.amount) || 0,
+        admin_fee: Number(t.adminFee) || 0,
+        category: t.category,
+        wallet: t.wallet,
+        to_wallet: t.toWallet || null,
+        tx_date: t.date,
+        note: t.note || '',
+        goal_id: t.goalId ? (goalMap[t.goalId] ?? null) : null,
+      }))
+    );
+  }
+}

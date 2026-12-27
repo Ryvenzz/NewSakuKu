@@ -1,0 +1,57 @@
+import { BottomNav } from './components/BottomNav';
+import { PinLockOverlay } from './components/PinLockOverlay';
+import { FinanceProvider, useFinance } from './store/FinanceContext';
+import { DashboardPage } from './pages/DashboardPage';
+import { TransactionsPage } from './pages/TransactionsPage';
+import { RecordPage } from './pages/RecordPage';
+import { SavingsPage } from './pages/SavingsPage';
+import { BudgetsPage } from './pages/BudgetsPage';
+import { BanksPage } from './pages/BanksPage';
+import { AccountPage } from './pages/AccountPage';
+
+function AppShell() {
+  const { activeTab, overlay, toast, isLocked } = useFinance();
+
+  return (
+    <div className="min-h-dvh bg-surface text-ink">
+      {isLocked && <PinLockOverlay />}
+      <div className="w-full max-w-[430px] mx-auto min-h-dvh flex flex-col relative border-x border-outline-variant/60 bg-surface">
+        {overlay === 'record' ? (
+          <RecordPage />
+        ) : overlay === 'account' ? (
+          <AccountPage />
+        ) : activeTab === 'dashboard' ? (
+          <DashboardPage />
+        ) : activeTab === 'transactions' ? (
+          <TransactionsPage />
+        ) : activeTab === 'savings' ? (
+          <SavingsPage />
+        ) : activeTab === 'budgets' ? (
+          <BudgetsPage />
+        ) : (
+          <BanksPage />
+        )}
+
+        <BottomNav />
+
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-featured text-featured-foreground text-xs font-semibold shadow-lg max-w-[calc(100vw-32px)] truncate border border-featured-border"
+          >
+            {toast.text}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <FinanceProvider>
+      <AppShell />
+    </FinanceProvider>
+  );
+}

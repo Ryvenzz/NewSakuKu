@@ -1,0 +1,131 @@
+export type AppTab = 'dashboard' | 'transactions' | 'savings' | 'budgets' | 'banks';
+export type AppOverlay = 'none' | 'record' | 'account';
+export type TxSubTab = 'history' | 'recurring' | 'debts';
+
+export type TransactionType =
+  | 'income'
+  | 'expense'
+  | 'transfer'
+  | 'saving_deposit'
+  | 'saving_withdraw';
+
+export interface Transaction {
+  id: string;
+  type: TransactionType;
+  amount: number;
+  adminFee?: number;
+  category: string;
+  wallet: string;
+  toWallet?: string;
+  date: string; // YYYY-MM-DD
+  note: string;
+  goalId?: string;
+  partnerName?: string;
+  createdAt: number;
+}
+
+export interface ExpenseCategory {
+  id: string;
+  icon: string;
+  color: string;
+}
+
+export interface SavingsPartner {
+  name: string;
+  contributed: number;
+}
+
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  target: number;
+  current: number;
+  deadline: string; // YYYY-MM-DD
+  color: string;
+  isShared?: boolean;
+  partners?: SavingsPartner[];
+}
+
+export type RecurringFrequency = 'monthly' | 'weekly' | 'yearly';
+
+export interface RecurringRule {
+  id: string;
+  type: 'income' | 'expense';
+  name: string;
+  amount: number;
+  category: string;
+  wallet: string;
+  frequency: RecurringFrequency;
+  nextDueDate: string; // YYYY-MM-DD
+  remindDaysBefore: number;
+  isActive: boolean;
+}
+
+export type DebtType = 'receivable' | 'debt';
+export type DebtStatus = 'open' | 'paid';
+
+export interface DebtItem {
+  id: string;
+  type: DebtType;
+  title: string;
+  party: string;
+  amount: number;
+  dueDate: string; // YYYY-MM-DD
+  wallet: string;
+  status: DebtStatus;
+  installmentCurrent?: number;
+  installmentTotal?: number;
+  note?: string;
+  createdAt: number;
+}
+
+export interface PaydayPlan {
+  salaryAmount: number;
+  billsChecked: boolean;
+  billsAmount: number;
+  savingsChecked: boolean;
+  savingsAmount: number;
+  budgetChecked: boolean;
+  budgetAmount: number;
+}
+
+export interface SecuritySettings {
+  privacyMode: boolean;
+  autoPrivacyOnLoad: boolean;
+  pinEnabled: boolean;
+  pinHash: string;
+}
+
+export type ThemePreference = 'system' | 'light' | 'dark';
+
+export interface FinanceState {
+  banks: string[];
+  expenseCategories: ExpenseCategory[];
+  budgets: Record<string, number>;
+  goals: SavingsGoal[];
+  transactions: Transaction[];
+  recurring: RecurringRule[];
+  debts: DebtItem[];
+  paydayPlan: PaydayPlan;
+  security: SecuritySettings;
+  sharedPartnerNames: [string, string];
+}
+
+export interface QuickParsedItem {
+  type: 'income' | 'expense' | 'transfer';
+  amount: number;
+  adminFee?: number;
+  category: string;
+  date: string;
+  note: string;
+  bank: string | null;
+  toBank?: string | null;
+}
+
+export interface QuickParseResult {
+  status: 'ok' | 'needs_bank' | 'needs_type' | 'needs_amount';
+  items: QuickParsedItem[];
+  message: string;
+  missingRole?: 'single' | 'from' | 'to';
+  excludeBank?: string | null;
+}

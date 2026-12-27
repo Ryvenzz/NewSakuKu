@@ -1,0 +1,133 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light dark;
+  --surface: #EBF1EC;
+  --on-surface: #162910;
+  --surface-low: #F7F9F5;
+  --surface-container: #F0EDDE;
+  --surface-elevated: #E4ECE5;
+  --primary: #1F4800;
+  --primary-hover: #173700;
+  --on-primary: #F7F9F5;
+  --primary-soft: #E0EBD8;
+  --featured-bg: #1F4800;
+  --featured-border: #173700;
+  --featured-inner: #2B5A0A;
+  --featured-text: #F7F9F5;
+  --featured-muted: #CBE0BD;
+  --secondary: #41624A;
+  --outline: #C8D5C9;
+  --outline-variant: #DCE5DD;
+  --success: #1F5E2E;
+  --success-bg: #E2F1E5;
+  --warning: #8C4A19;
+  --warning-bg: #F6E9DA;
+  --error: #B3261E;
+  --error-bg: #F9E3E1;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+/* Deep Sage & Moss Dark palette matching Stitch DESIGN.md */
+html.dark {
+  color-scheme: dark;
+  --surface: #0E1511;
+  --on-surface: #ECF2ED;
+  --surface-low: #16201A;
+  --surface-container: #1E2B23;
+  --surface-elevated: #24332A;
+  --primary: #86C174;
+  --primary-hover: #9BD08B;
+  --on-primary: #0E1511;
+  --primary-soft: #1E331B;
+  --featured-bg: #1D3B14;
+  --featured-border: #2C5E1A;
+  --featured-inner: #162D10;
+  --featured-text: #ECF2ED;
+  --featured-muted: #B6D3AE;
+  --secondary: #A3B8A9;
+  --outline: #364D3E;
+  --outline-variant: #2B3D31;
+  --success: #6EE798;
+  --success-bg: #152D1F;
+  --warning: #FCD34D;
+  --warning-bg: #312915;
+  --error: #FCA5A5;
+  --error-bg: #341D1D;
+}
+
+@layer base {
+  html {
+    background-color: var(--surface);
+    color: var(--on-surface);
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--surface);
+    color: var(--on-surface);
+    min-height: 100dvh;
+    overflow-x: clip;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native <dialog> modal scroll containment (per modern web guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  background-color: transparent;
+  padding: 0;
+  border: 0;
+  max-width: min(100vw - 24px, 406px);
+  width: 100%;
+  max-height: calc(100dvh - 32px);
+  color: var(--on-surface);
+}
+
+dialog::backdrop {
+  background-color: rgba(14, 21, 17, 0.58);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Subtle horizontal scrollbar for filter strips */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
