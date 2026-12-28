@@ -103,10 +103,13 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
         setOcrStatus('error');
         setOcrError('Teks pada gambar tidak terbaca jelas. Silakan isi manual.');
       }
-    } catch {
+    } catch (err) {
       if (scanSeqRef.current !== seq) return;
+      const detail = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
       setOcrStatus('error');
-      setOcrError('Gagal memproses OCR di perangkat. Pastikan koneksi tersedia saat pemindaian pertama atau isi manual.');
+      setOcrError(
+        `Gagal memproses OCR di perangkat${detail ? ` (${detail.slice(0, 90)})` : ''}. Silakan coba Scan Ulang atau isi manual.`
+      );
     } finally {
       if (scanSeqRef.current === seq) {
         setOcrBusy(false);

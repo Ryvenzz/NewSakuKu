@@ -56,6 +56,8 @@ const MONTH_MAP: Record<string, number> = {
 };
 
 const BANK_ALIASES: Array<{ match: RegExp; canonical: string[] }> = [
+  { match: /\b(seabank|sea\s*bank)\b/i, canonical: ['SeaBank'] },
+  { match: /\b(jago|bank\s*jago)\b/i, canonical: ['Jago'] },
   { match: /\b(livin|mandiri)\b/i, canonical: ['Mandiri'] },
   { match: /\b(mybca|m-bca|mbca|klikbca|flazz|bca)\b/i, canonical: ['BCA'] },
   { match: /\b(brimo|brilink|bri)\b/i, canonical: ['BRI'] },
@@ -83,7 +85,10 @@ const NOISE_MERCHANT_RE =
   /^(pembayaran|transaksi|transfer|kirim\s*uang|terima\s*uang|pembelian|top\s*up|struk|receipt|invoice|selamat\s*datang|terima\s*kasih|thank\s*you|bukti|rincian|detail|status|berhasil|sukses|success|selesai|qris|bi-fast|bank|rp\b|idr\b)/i;
 
 const EXPLICIT_MERCHANT_RE =
-  /\b(merchant|nama\s*merchant|toko|store|kepada|penerima|tujuan|bayar\s*ke|dikirim\s*ke|pembayaran\s*ke)\s*[:\-]?\s*(.+)/i;
+  /^(?:merchant|nama\s*merchant|toko|store|kepada|penerima|tujuan|bayar\s*ke|dikirim\s*ke|pembayaran\s*ke|ke)(?:\s*[:\-]\s*|\s+|$)(.*)$/i;
+
+const PRIORITY_WALLET_LINE_RE =
+  /\b(metode\s*pembayaran|sumber\s*dana|sumber|pembayaran\s*dengan|dibayar\s*dengan|dari)\b/i;
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -198,8 +203,8 @@ function detectTransactionType(lowerText: string): 'expense' | 'income' | 'trans
   return 'expense';
 }
 
-function detectWallet(text: string, banks: string[]): string | null {
-  const lower = text.toLowerCase();
+function matchBankInSnippet(snippet: string, banks: string[]): string | null {
+  const lower = snippet.toLowerCase();
 
   for (const bank of banks) {
     const escaped = bank.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -220,6 +225,22 @@ function detectWallet(text: string, banks: string[]): string | null {
   return null;
 }
 
+function detectWallet(lines: string[], fullText: string, banks: string[]): string | null {
+  // Prioritize explicit payment source / method lines first (e.g. "Metode Pembayaran: SeaBank")
+  for (let i = 0; i < lines.length; i++) {
+    if (PRIORITY_WALLET_LINE_RE.test(lines[i])) {
+      const hitSame = matchBankInSnippet(lines[i], banks);
+      if (hitSame) return hitSame;
+      if (i + 1 < lines.length) {
+        const hitNext = matchBankInSnippet(lines[i + 1], banks);
+        if (hitNext) return hitNext;
+      }
+    }
+  }
+
+  return matchBankInSnippet(fullText, banks);
+}
+
 function cleanMerchantLine(raw: string): string {
   return raw
     .replace(/[|*_~`]+/g, ' ')
@@ -230,13 +251,24 @@ function cleanMerchantLine(raw: string): string {
 }
 
 function extractMerchantNote(lines: string[], sourceLabel: 'struk' | 'qris'): string | null {
-  // 1. Check explicit labels first
-  for (const line of lines) {
-    const m = line.match(EXPLICIT_MERCHANT_RE);
-    if (m && m[2]) {
-      const cleaned = cleanMerchantLine(m[2]);
-      if (cleaned.length >= 3 && /[a-zA-Z]/.test(cleaned) && !/^rp\b/i.test(cleaned)) {
-        return cleaned;
+  // 1. Check explicit labels first (supports same-line or next-line value)
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(EXPLICIT_MERCHANT_RE);
+    if (m) {
+      const sameLineVal = cleanMerchantLine(m[1] ?? '');
+      if (sameLineVal.length >= 3 && /[a-zA-Z]/.test(sameLineVal) && !/^rp\b/i.test(sameLineVal)) {
+        return sameLineVal;
+      }
+      if (!sameLineVal && i + 1 < lines.length) {
+        const nextLineVal = cleanMerchantLine(lines[i + 1]);
+        if (
+          nextLineVal.length >= 3 &&
+          /[a-zA-Z]/.test(nextLineVal) &&
+          !/^rp\b/i.test(nextLineVal) &&
+          !METADATA_LINE_RE.test(nextLineVal)
+        ) {
+          return nextLineVal;
+        }
       }
     }
   }
@@ -334,7 +366,7 @@ export function parseReceiptText(
     amount,
     candidateAmounts,
     date: extractDateFromText(fullText),
-    wallet: detectWallet(fullText, banks),
+    wallet: detectWallet(lines, fullText, banks),
     type: detectTransactionType(lowerText),
     note: extractMerchantNote(lines, sourceLabel),
   };
@@ -342,13 +374,17 @@ export function parseReceiptText(
 
 async function loadImageElement(file: File): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void; cleanup: () => void }> {
   if (typeof createImageBitmap === 'function') {
-    const bitmap = await createImageBitmap(file);
-    return {
-      width: bitmap.width,
-      height: bitmap.height,
-      draw: (ctx, w, h) => ctx.drawImage(bitmap, 0, 0, w, h),
-      cleanup: () => bitmap.close(),
-    };
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        width: bitmap.width,
+        height: bitmap.height,
+        draw: (ctx, w, h) => ctx.drawImage(bitmap, 0, 0, w, h),
+        cleanup: () => bitmap.close(),
+      };
+    } catch {
+      /* fallback to HTMLImageElement for Android gallery JPEGs rejected by createImageBitmap */
+    }
   }
 
   const url = URL.createObjectURL(file);
@@ -427,25 +463,70 @@ function mapLoggerStatus(msg: LoggerMessage): ReceiptOcrProgress {
   return { stage: 'Memproses gambar...', progress: pct };
 }
 
+function resolveOcrBaseUrl(): string {
+  if (typeof window === 'undefined') return './ocr/';
+  const u = new URL(window.location.href);
+  let dir = u.pathname;
+  if (!dir.endsWith('/')) {
+    const lastSlash = dir.lastIndexOf('/');
+    dir = lastSlash >= 0 ? dir.slice(0, lastSlash + 1) : '/';
+  }
+  return `${u.origin}${dir}ocr/`;
+}
+
 let workerPromise: Promise<Worker> | null = null;
 let activeProgressListener: ((p: ReceiptOcrProgress) => void) | null = null;
 
+async function createSameOriginWorker(cacheMethod: 'write' | 'none'): Promise<Worker> {
+  const { createWorker } = await import('tesseract.js');
+  const ocrBase = resolveOcrBaseUrl();
+  let lastWorkerError: unknown = null;
+
+  return new Promise<Worker>((resolve, reject) => {
+    let settled = false;
+    createWorker(['ind', 'eng'], 1, {
+      workerBlobURL: false,
+      workerPath: `${ocrBase}worker.min.js`,
+      corePath: `${ocrBase}tesseract-core-lstm.wasm.js`,
+      langPath: ocrBase.replace(/\/$/, ''),
+      gzip: true,
+      cacheMethod,
+      logger: (msg: LoggerMessage) => {
+        if (activeProgressListener) {
+          activeProgressListener(mapLoggerStatus(msg));
+        }
+      },
+      errorHandler: (err: unknown) => {
+        lastWorkerError = err;
+        if (!settled) {
+          settled = true;
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      },
+    })
+      .then((worker) => {
+        if (!settled) {
+          settled = true;
+          resolve(worker);
+        }
+      })
+      .catch((err) => {
+        if (!settled) {
+          settled = true;
+          reject(lastWorkerError ?? err);
+        }
+      });
+  });
+}
+
 async function getOcrWorker(): Promise<Worker> {
   if (!workerPromise) {
-    workerPromise = (async () => {
-      const { createWorker } = await import('tesseract.js');
-      const worker = await createWorker(['ind', 'eng'], undefined, {
-        logger: (msg: LoggerMessage) => {
-          if (activeProgressListener) {
-            activeProgressListener(mapLoggerStatus(msg));
-          }
-        },
+    workerPromise = createSameOriginWorker('write')
+      .catch(() => createSameOriginWorker('none'))
+      .catch((err) => {
+        workerPromise = null;
+        throw err;
       });
-      return worker;
-    })().catch((err) => {
-      workerPromise = null;
-      throw err;
-    });
   }
   return workerPromise;
 }
