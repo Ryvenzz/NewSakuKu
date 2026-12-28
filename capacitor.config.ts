@@ -4,6 +4,11 @@ const config: CapacitorConfig = {
   appId: 'com.ryvenzz.sakuku',
   appName: 'SakuKu',
   webDir: 'dist',
+  server: {
+    url: 'https://ryvenzz.github.io/NewSakuKu/',
+    cleartext: false,
+    errorPath: 'offline.html',
+  },
   android: {
     backgroundColor: '#EBF1EC',
     allowMixedContent: false,

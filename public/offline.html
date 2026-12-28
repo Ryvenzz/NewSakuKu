@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>SakuKu — Tidak Ada Koneksi</title>
+    <style>
+      :root {
+        --bg: #EBF1EC;
+        --card: #F7F9F5;
+        --text: #162910;
+        --muted: #41624A;
+        --border: #DCE5DD;
+        --primary: #1F4800;
+        --primary-text: #F7F9F5;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0E1511;
+          --card: #16201A;
+          --text: #ECF2ED;
+          --muted: #A3B8A9;
+          --border: #2B3D31;
+          --primary: #86C174;
+          --primary-text: #0E1511;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background-color: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 340px;
+        background-color: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 28px 22px;
+        text-align: center;
+      }
+
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background-color: var(--bg);
+        border: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 14px 0 8px;
+        font-size: 20px;
+        font-weight: 700;
+      }
+
+      p {
+        margin: 0 0 22px;
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+
+      button {
+        width: 100%;
+        padding: 12px 18px;
+        border: 0;
+        border-radius: 999px;
+        background-color: var(--primary);
+        color: var(--primary-text);
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      button:active {
+        opacity: 0.88;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <span class="badge">Offline</span>
+      <h1>SakuKu</h1>
+      <p>
+        Koneksi internet diperlukan untuk memuat versi terbaru aplikasi SakuKu. Pastikan jaringan aktif lalu coba lagi.
+      </p>
+      <button type="button" onclick="window.location.replace('https://ryvenzz.github.io/NewSakuKu/')">
+        Coba Muat Ulang
+      </button>
+    </main>
+  </body>
+</html>
