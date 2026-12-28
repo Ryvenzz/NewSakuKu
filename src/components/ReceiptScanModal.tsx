@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Image, Trash2 } from 'lucide-react';
+import { Camera, ChevronDown, ChevronUp, Image, RefreshCw, Trash2 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { useFinance } from '../store/FinanceContext';
-import { formatNumberDots, getTodayISO, parseRupiahInput } from '../utils/format';
+import { formatNumberDots, formatRupiah, getTodayISO, parseRupiahInput } from '../utils/format';
 import { inferCategory } from '../utils/quickParser';
+import { runReceiptOcr } from '../utils/receiptOcr';
 import type { QuickParsedItem } from '../types/finance';
 
 interface ReceiptScanModalProps {
@@ -17,6 +18,9 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
   const { state } = useFinance();
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
+  const selectedFileRef = useRef<File | null>(null);
+  const scanSeqRef = useRef(0);
+
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState('');
   const [type, setType] = useState<'expense' | 'income' | 'transfer'>('expense');
@@ -25,9 +29,25 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
   const [wallet, setWallet] = useState(state.banks[0] ?? 'GoPay');
   const [date, setDate] = useState(getTodayISO());
 
+  // OCR states
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrStage, setOcrStage] = useState('');
+  const [ocrProgress, setOcrProgress] = useState(0);
+  const [ocrStatus, setOcrStatus] = useState<'idle' | 'success' | 'partial' | 'error'>('idle');
+  const [ocrError, setOcrError] = useState('');
+  const [ocrRawText, setOcrRawText] = useState('');
+  const [showRawText, setShowRawText] = useState(false);
+  const [candidateAmounts, setCandidateAmounts] = useState<number[]>([]);
+
   useEffect(() => {
-    if (!open) return;
-    setWallet((prev) => (state.banks.includes(prev) ? prev : (state.banks.includes('GoPay') ? 'GoPay' : state.banks[0] ?? 'Tunai')));
+    if (!open) {
+      scanSeqRef.current += 1;
+      setOcrBusy(false);
+      return;
+    }
+    setWallet((prev) =>
+      state.banks.includes(prev) ? prev : state.banks.includes('GoPay') ? 'GoPay' : state.banks[0] ?? 'Tunai'
+    );
     setDate(getTodayISO());
     if (sourceLabel === 'qris') {
       setNote((prev) => prev || 'Pembayaran QRIS');
@@ -40,30 +60,85 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
     };
   }, [previewUrl]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPreviewUrl(URL.createObjectURL(file));
-    setFileName(file.name);
+  const executeOcr = async (file: File) => {
+    const seq = ++scanSeqRef.current;
+    setOcrBusy(true);
+    setOcrStatus('idle');
+    setOcrError('');
+    setOcrStage('Memulai OCR lokal...');
+    setOcrProgress(5);
+    setOcrRawText('');
+    setCandidateAmounts([]);
 
-    // Ekstraksi ringan dari nama file (tanpa OCR berat)
-    const base = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-    const numMatch = base.match(/(\d{4,8})/);
-    if (numMatch) {
-      setAmountRaw(formatNumberDots(parseInt(numMatch[1], 10)));
-    }
-    const lower = base.toLowerCase();
-    for (const b of state.banks) {
-      if (lower.includes(b.toLowerCase())) {
-        setWallet(b);
-        break;
+    try {
+      const result = await runReceiptOcr(file, state.banks, sourceLabel, ({ stage, progress }) => {
+        if (scanSeqRef.current !== seq) return;
+        setOcrStage(stage);
+        setOcrProgress(progress);
+      });
+      if (scanSeqRef.current !== seq) return;
+
+      setOcrRawText(result.rawText);
+      setCandidateAmounts(result.candidateAmounts);
+      setType(result.type);
+
+      if (result.amount && result.amount > 0) {
+        setAmountRaw(formatNumberDots(result.amount));
+      }
+      if (result.date) {
+        setDate(result.date);
+      }
+      if (result.wallet) {
+        setWallet(result.wallet);
+      }
+      if (result.note) {
+        setNote(result.note);
+      }
+
+      if (result.amount && result.date) {
+        setOcrStatus('success');
+      } else if (result.amount || result.rawText.length > 0) {
+        setOcrStatus('partial');
+      } else {
+        setOcrStatus('error');
+        setOcrError('Teks pada gambar tidak terbaca jelas. Silakan isi manual.');
+      }
+    } catch {
+      if (scanSeqRef.current !== seq) return;
+      setOcrStatus('error');
+      setOcrError('Gagal memproses OCR di perangkat. Pastikan koneksi tersedia saat pemindaian pertama atau isi manual.');
+    } finally {
+      if (scanSeqRef.current === seq) {
+        setOcrBusy(false);
       }
     }
-    if (!note) {
-      setNote(sourceLabel === 'qris' ? 'Bukti pembayaran QRIS' : `Struk ${base.slice(0, 32).trim()}`);
-    }
+  };
+
+  const resetImage = () => {
+    scanSeqRef.current += 1;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    selectedFileRef.current = null;
+    setPreviewUrl(null);
+    setFileName('');
+    setOcrBusy(false);
+    setOcrStatus('idle');
+    setOcrError('');
+    setOcrRawText('');
+    setShowRawText(false);
+    setCandidateAmounts([]);
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
     e.target.value = '';
+    if (!file) return;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    selectedFileRef.current = file;
+    setPreviewUrl(URL.createObjectURL(file));
+    setFileName(file.name);
+    setShowRawText(false);
+
+    void executeOcr(file);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -71,9 +146,7 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
     const amount = parseRupiahInput(amountRaw);
     if (amount <= 0) return;
     const category =
-      type === 'transfer'
-        ? 'Transfer Antarbank'
-        : inferCategory(type, note, state.expenseCategories);
+      type === 'transfer' ? 'Transfer Antarbank' : inferCategory(type, note, state.expenseCategories);
     onApply({
       type,
       amount,
@@ -82,9 +155,7 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
       note: note.trim() || (sourceLabel === 'qris' ? 'Bukti QRIS' : 'Belanja dari struk'),
       bank: wallet,
     });
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPreviewUrl(null);
-    setFileName('');
+    resetImage();
     setAmountRaw('');
     setNote('');
     onClose();
@@ -94,8 +165,8 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
     <ModalDialog
       open={open}
       onClose={onClose}
-      title={sourceLabel === 'qris' ? 'Unggah Bukti QRIS' : 'Scan Struk / Bukti Transfer'}
-      subtitle="Pratinjau cepat lalu periksa nominal sebelum disimpan ke Catat Cepat."
+      title={sourceLabel === 'qris' ? 'Scan / Unggah Bukti QRIS' : 'Scan Struk / Bukti Transfer'}
+      subtitle="Foto struk atau pilih screenshot dari galeri — teks dibaca otomatis di perangkat."
     >
       <form onSubmit={handleSubmit} className="space-y-3">
         <input
@@ -118,19 +189,28 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
           <div className="relative rounded-xl border border-outline bg-surface overflow-hidden">
             <img src={previewUrl} alt="Pratinjau struk" className="w-full max-h-48 object-contain" />
             <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-outline-variant bg-surface-container">
-              <span className="text-[11px] font-mono text-ink-muted truncate">{fileName}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  URL.revokeObjectURL(previewUrl);
-                  setPreviewUrl(null);
-                  setFileName('');
-                }}
-                className="text-xs font-semibold text-status-error inline-flex items-center gap-1 shrink-0"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Hapus
-              </button>
+              <span className="text-[11px] font-mono text-ink-muted truncate min-w-0">{fileName}</span>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={ocrBusy || !selectedFileRef.current}
+                  onClick={() => {
+                    if (selectedFileRef.current) void executeOcr(selectedFileRef.current);
+                  }}
+                  className="text-xs font-semibold text-primary inline-flex items-center gap-1 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${ocrBusy ? 'animate-spin' : ''}`} />
+                  Scan Ulang
+                </button>
+                <button
+                  type="button"
+                  onClick={resetImage}
+                  className="text-xs font-semibold text-status-error inline-flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Hapus
+                </button>
+              </div>
             </div>
           </div>
         ) : (
@@ -154,9 +234,43 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
               </button>
             </div>
             <p className="text-[11px] text-ink-muted text-center">
-              Diproses lokal di perangkat, tidak diunggah ke server
+              OCR lokal di perangkat (privat, gratis) — tidak mengunggah foto ke server
             </p>
           </div>
+        )}
+
+        {/* OCR Progress & Status */}
+        {ocrBusy && (
+          <div className="rounded-xl border border-outline-variant bg-surface-container px-3 py-2.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-semibold text-ink truncate">{ocrStage}</span>
+              <span className="font-mono font-bold text-primary tabular-nums shrink-0">{ocrProgress}%</span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-surface-low overflow-hidden">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-200"
+                style={{ width: `${Math.max(5, ocrProgress)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {!ocrBusy && ocrStatus === 'success' && (
+          <p className="rounded-xl bg-status-success-bg border border-status-success/30 px-3 py-2 text-[11px] font-semibold text-status-success">
+            Teks struk berhasil dibaca otomatis. Periksa nominal dan keterangan sebelum menyimpan.
+          </p>
+        )}
+
+        {!ocrBusy && ocrStatus === 'partial' && (
+          <p className="rounded-xl bg-status-warning-bg border border-status-warning/30 px-3 py-2 text-[11px] font-semibold text-status-warning">
+            Sebagian teks terbaca. Mohon lengkapi atau koreksi kolom yang kurang tepat.
+          </p>
+        )}
+
+        {!ocrBusy && ocrStatus === 'error' && ocrError && (
+          <p className="rounded-xl bg-status-error-bg border border-status-error/30 px-3 py-2 text-[11px] font-semibold text-status-error">
+            {ocrError}
+          </p>
         )}
 
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface-container">
@@ -206,6 +320,33 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
           </label>
         </div>
 
+        {candidateAmounts.length > 1 && (
+          <div className="space-y-1">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-ink-muted block">
+              Pilih nominal terdeteksi:
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {candidateAmounts.map((val) => {
+                const active = parseRupiahInput(amountRaw) === val;
+                return (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setAmountRaw(formatNumberDots(val))}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold tabular-nums border transition-colors ${
+                      active
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-surface-container text-ink border-outline-variant hover:border-outline'
+                    }`}
+                  >
+                    {formatRupiah(val)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <label className="block">
           <span className="text-[11px] font-mono text-ink-muted uppercase">Bank / Dompet</span>
           <select
@@ -232,6 +373,24 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
           />
         </label>
 
+        {ocrRawText && (
+          <div className="rounded-xl border border-outline-variant bg-surface-container overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowRawText((v) => !v)}
+              className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-semibold text-ink-muted hover:text-ink"
+            >
+              <span>Lihat Teks Hasil OCR</span>
+              {showRawText ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+            {showRawText && (
+              <pre className="px-3 pb-2.5 text-[10px] font-mono text-ink whitespace-pre-wrap break-words max-h-28 overflow-y-auto border-t border-outline-variant pt-2">
+                {ocrRawText}
+              </pre>
+            )}
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-2 pt-1">
           <button
             type="button"
@@ -242,7 +401,8 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
           </button>
           <button
             type="submit"
-            className="py-2.5 rounded-full bg-primary text-primary-foreground text-xs font-bold hover:bg-primary-hover"
+            disabled={ocrBusy}
+            className="py-2.5 rounded-full bg-primary text-primary-foreground text-xs font-bold hover:bg-primary-hover disabled:opacity-60"
           >
             Masukkan ke Catatan
           </button>
