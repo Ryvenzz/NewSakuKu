@@ -83,6 +83,30 @@ export function AccountPage() {
     showToast('PIN 6 digit berhasil disimpan');
   };
 
+  const handleForceReload = async () => {
+    if (!isNative) {
+      try {
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.unregister()));
+        }
+      } catch {
+        /* ignore SW unregister errors */
+      }
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+      } catch {
+        /* ignore cache delete errors */
+      }
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('_r', String(Date.now()));
+    window.location.replace(url.toString());
+  };
+
   return (
     <div className="flex flex-col flex-1">
       <header className="sticky top-0 z-20 bg-surface-low border-b border-outline-variant px-3.5 safe-top-header pb-2.5">
@@ -271,11 +295,7 @@ export function AccountPage() {
               <span className="text-ink-muted">Pembaruan Aplikasi</span>
               <button
                 type="button"
-                onClick={() => {
-                  const url = new URL(window.location.href);
-                  url.searchParams.set('_r', String(Date.now()));
-                  window.location.replace(url.toString());
-                }}
+                onClick={() => void handleForceReload()}
                 className="inline-flex items-center gap-1 px-3 py-1 rounded-full border border-outline bg-surface-container text-[11px] font-bold text-ink hover:bg-surface-elevated transition-colors"
               >
                 <RefreshCw className="w-3 h-3" />
