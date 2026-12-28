@@ -125,7 +125,13 @@ export function DashboardPage() {
     showToast('Transaksi dari struk berhasil disimpan');
   };
 
-  const topBanks = state.banks.slice(0, 6);
+  const topBanks = [...state.banks]
+    .sort((a, b) => {
+      const diff = (bankBalances[b] ?? 0) - (bankBalances[a] ?? 0);
+      if (diff !== 0) return diff;
+      return state.banks.indexOf(a) - state.banks.indexOf(b);
+    })
+    .slice(0, 6);
 
   return (
     <div className="flex flex-col flex-1">
