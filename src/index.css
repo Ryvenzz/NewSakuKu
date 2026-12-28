@@ -121,7 +121,7 @@ dialog:modal {
   border: 0;
   max-width: min(100vw - 24px, 406px);
   width: 100%;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   color: var(--on-surface);
 }
 
@@ -164,6 +164,11 @@ dialog::backdrop {
   .accordion-panel[data-open='true'] {
     transition: none;
   }
+}
+
+/* Safe-area top spacing for Edge-to-Edge Android 15+ and iOS notch/Dynamic Island */
+.safe-top-header {
+  padding-top: calc(0.625rem + env(safe-area-inset-top, 0px));
 }
 
 /* Subtle horizontal scrollbar for filter strips */

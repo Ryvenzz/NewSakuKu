@@ -154,7 +154,7 @@ export function TransactionsPage() {
 
   return (
     <div className="flex flex-col flex-1">
-      <header className="sticky top-0 z-20 bg-surface-low border-b border-outline-variant px-3.5 pt-3 pb-2.5 space-y-2.5">
+      <header className="sticky top-0 z-20 bg-surface-low border-b border-outline-variant px-3.5 safe-top-header pb-2.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-lg font-bold text-ink">Transaksi</h1>
           <button

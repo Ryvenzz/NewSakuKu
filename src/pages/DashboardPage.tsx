@@ -136,7 +136,7 @@ export function DashboardPage() {
   return (
     <div className="flex flex-col flex-1">
       {/* Header */}
-      <header className="sticky top-0 z-20 bg-surface-low border-b border-outline-variant px-3 py-2.5 flex items-center justify-between gap-1.5">
+      <header className="sticky top-0 z-20 bg-surface-low border-b border-outline-variant px-3 safe-top-header pb-2.5 flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
             <Wallet className="w-4 h-4" strokeWidth={2} />

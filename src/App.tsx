@@ -60,7 +60,7 @@ function AppShell() {
           <div
             role="status"
             aria-live="polite"
-            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-featured text-featured-foreground text-xs font-semibold shadow-lg max-w-[calc(100vw-32px)] truncate border border-featured-border"
+            className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-featured text-featured-foreground text-xs font-semibold shadow-lg max-w-[calc(100vw-32px)] truncate border border-featured-border"
           >
             {toast.text}
           </div>

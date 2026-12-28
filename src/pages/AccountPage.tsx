@@ -85,7 +85,7 @@ export function AccountPage() {
 
   return (
     <div className="flex flex-col flex-1">
-      <header className="sticky top-0 z-20 bg-surface-low border-b border-outline-variant px-3.5 py-2.5">
+      <header className="sticky top-0 z-20 bg-surface-low border-b border-outline-variant px-3.5 safe-top-header pb-2.5">
         <h1 className="text-base font-bold text-ink leading-tight">Pengaturan</h1>
         <p className="text-[11px] text-ink-muted truncate">
           Akun Cloud, tampilan, keamanan &amp; cadangan data
