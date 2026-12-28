@@ -3,7 +3,7 @@ import { BottomNav } from './components/BottomNav';
 import { JoinGoalModal } from './components/JoinGoalModal';
 import { PinLockOverlay } from './components/PinLockOverlay';
 import { FinanceProvider, useFinance } from './store/FinanceContext';
-import { registerAndroidBackHandler, syncNativeStatusBar } from './utils/nativeShell';
+import { registerAndroidBackHandler, syncNativeSafeAreaInsets, syncNativeStatusBar } from './utils/nativeShell';
 import { DashboardPage } from './pages/DashboardPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { RecordPage } from './pages/RecordPage';
@@ -18,6 +18,16 @@ function AppShell() {
   useEffect(() => {
     syncNativeStatusBar(isDark);
   }, [isDark]);
+
+  useEffect(() => {
+    const onResize = () => syncNativeSafeAreaInsets();
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
 
   useEffect(() => {
     return registerAndroidBackHandler(() => {
@@ -60,7 +70,7 @@ function AppShell() {
           <div
             role="status"
             aria-live="polite"
-            className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-featured text-featured-foreground text-xs font-semibold shadow-lg max-w-[calc(100vw-32px)] truncate border border-featured-border"
+            className="fixed bottom-[calc(5rem+var(--app-safe-bottom))] left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-featured text-featured-foreground text-xs font-semibold shadow-lg max-w-[calc(100vw-32px)] truncate border border-featured-border"
           >
             {toast.text}
           </div>

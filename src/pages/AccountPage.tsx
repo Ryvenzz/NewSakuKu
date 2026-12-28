@@ -267,6 +267,21 @@ export function AccountPage() {
                   : 'Belum ada target bersama'}
               </span>
             </div>
+            <div className="py-2.5 flex items-center justify-between gap-2">
+              <span className="text-ink-muted">Pembaruan Aplikasi</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('_r', String(Date.now()));
+                  window.location.replace(url.toString());
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full border border-outline bg-surface-container text-[11px] font-bold text-ink hover:bg-surface-elevated transition-colors"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Muat Ulang</span>
+              </button>
+            </div>
             {!isNative && (
               <div className="py-2.5 last:pb-0 flex items-center justify-between gap-2">
                 <span className="text-ink-muted inline-flex items-center gap-1.5">

@@ -4,6 +4,15 @@
 
 :root {
   color-scheme: light dark;
+  --app-safe-top: max(
+    env(safe-area-inset-top, 0px),
+    var(--safe-area-inset-top, 0px),
+    var(--native-status-bar-height, 0px)
+  );
+  --app-safe-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    var(--safe-area-inset-bottom, 0px)
+  );
   --surface: #EBF1EC;
   --on-surface: #162910;
   --surface-low: #F7F9F5;
@@ -121,7 +130,7 @@ dialog:modal {
   border: 0;
   max-width: min(100vw - 24px, 406px);
   width: 100%;
-  max-height: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 32px - var(--app-safe-top) - var(--app-safe-bottom));
   color: var(--on-surface);
 }
 
@@ -168,7 +177,7 @@ dialog::backdrop {
 
 /* Safe-area top spacing for Edge-to-Edge Android 15+ and iOS notch/Dynamic Island */
 .safe-top-header {
-  padding-top: calc(0.625rem + env(safe-area-inset-top, 0px));
+  padding-top: calc(0.625rem + var(--app-safe-top));
 }
 
 /* Subtle horizontal scrollbar for filter strips */

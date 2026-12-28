@@ -25,7 +25,7 @@ export function PinLockOverlay() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-surface text-ink flex flex-col items-center justify-center px-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
+    <div className="fixed inset-0 z-50 bg-surface text-ink flex flex-col items-center justify-center px-6 pt-[calc(1.5rem+var(--app-safe-top))] pb-[calc(1.5rem+var(--app-safe-bottom))]">
       <div className="w-full max-w-[320px] rounded-2xl border border-outline bg-surface-low p-6 flex flex-col items-center gap-5">
         <div className="w-12 h-12 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center">
           <Lock className="w-5 h-5" />

@@ -5,6 +5,22 @@ import { Browser } from '@capacitor/browser';
 
 const AUTH_CALLBACK_PREFIX = 'com.ryvenzz.sakuku://auth-callback';
 
+export function syncNativeSafeAreaInsets(): void {
+  if (typeof document === 'undefined' || Capacitor.getPlatform() !== 'android') return;
+  try {
+    void StatusBar.getInfo().then((info) => {
+      if (info && info.visible && typeof info.height === 'number' && info.height > 0) {
+        const safeTop = Math.min(Math.ceil(info.height) + 2, 72);
+        document.documentElement.style.setProperty('--native-status-bar-height', `${safeTop}px`);
+      }
+    }).catch(() => {
+      /* ignore StatusBar.getInfo errors on unsupported devices */
+    });
+  } catch {
+    /* ignore status bar plugin errors on unsupported devices */
+  }
+}
+
 export function syncNativeStatusBar(isDark: boolean): void {
   // Sync dynamic web theme-color meta tag
   if (typeof document !== 'undefined') {
@@ -20,10 +36,10 @@ export function syncNativeStatusBar(isDark: boolean): void {
 
   if (!Capacitor.isNativePlatform()) return;
   try {
-    void StatusBar.setOverlaysWebView({ overlay: false });
     void StatusBar.setBackgroundColor({ color: isDark ? '#16201A' : '#F7F9F5' });
     // Style.Dark = light icons on dark background; Style.Light = dark icons on light background
     void StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light });
+    syncNativeSafeAreaInsets();
   } catch {
     /* ignore status bar plugin errors on unsupported devices */
   }

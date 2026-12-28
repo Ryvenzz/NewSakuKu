@@ -24,7 +24,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Navigasi utama"
-      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-30 bg-surface-low border-t border-outline-variant px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-30 bg-surface-low border-t border-outline-variant px-1 py-1.5 pb-[max(0.375rem,var(--app-safe-bottom))]"
     >
       <div className="grid grid-cols-6 gap-0.5">
         {ITEMS.map(({ id, label, Icon }) => {
