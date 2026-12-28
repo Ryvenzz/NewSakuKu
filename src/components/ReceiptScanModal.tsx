@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Upload, Trash2 } from 'lucide-react';
+import { Camera, Image, Trash2 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { useFinance } from '../store/FinanceContext';
 import { formatNumberDots, getTodayISO, parseRupiahInput } from '../utils/format';
@@ -15,7 +15,8 @@ interface ReceiptScanModalProps {
 
 export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply }: ReceiptScanModalProps) {
   const { state } = useFinance();
-  const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState('');
   const [type, setType] = useState<'expense' | 'income' | 'transfer'>('expense');
@@ -62,6 +63,7 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
     if (!note) {
       setNote(sourceLabel === 'qris' ? 'Bukti pembayaran QRIS' : `Struk ${base.slice(0, 32).trim()}`);
     }
+    e.target.value = '';
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -97,10 +99,17 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
     >
       <form onSubmit={handleSubmit} className="space-y-3">
         <input
-          ref={fileRef}
+          ref={cameraRef}
           type="file"
           accept="image/*"
-          capture={sourceLabel === 'struk' ? 'environment' : undefined}
+          capture="environment"
+          className="hidden"
+          onChange={handleFileChange}
+        />
+        <input
+          ref={galleryRef}
+          type="file"
+          accept="image/*"
           className="hidden"
           onChange={handleFileChange}
         />
@@ -125,21 +134,29 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="w-full rounded-xl border border-dashed border-outline bg-surface-container px-4 py-5 flex flex-col items-center gap-1.5 text-ink-muted hover:text-ink hover:border-primary transition-colors"
-          >
-            {sourceLabel === 'qris' ? (
-              <Upload className="w-5 h-5 text-primary" />
-            ) : (
-              <Camera className="w-5 h-5 text-primary" />
-            )}
-            <span className="text-xs font-semibold text-ink">
-              {sourceLabel === 'qris' ? 'Pilih Screenshot QRIS / m-Banking' : 'Ambil Foto atau Pilih Gambar Struk'}
-            </span>
-            <span className="text-[11px] text-ink-muted">Diproses lokal di perangkat, tidak diunggah ke server</span>
-          </button>
+          <div className="rounded-xl border border-dashed border-outline bg-surface-container p-3 space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => cameraRef.current?.click()}
+                className="rounded-xl border border-outline bg-surface-low px-3 py-3.5 flex flex-col items-center gap-1.5 text-ink hover:border-primary transition-colors"
+              >
+                <Camera className="w-5 h-5 text-primary" />
+                <span className="text-xs font-bold">Ambil Foto</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => galleryRef.current?.click()}
+                className="rounded-xl border border-outline bg-surface-low px-3 py-3.5 flex flex-col items-center gap-1.5 text-ink hover:border-primary transition-colors"
+              >
+                <Image className="w-5 h-5 text-primary" />
+                <span className="text-xs font-bold">Pilih Galeri</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-ink-muted text-center">
+              Diproses lokal di perangkat, tidak diunggah ke server
+            </p>
+          </div>
         )}
 
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface-container">
@@ -162,7 +179,7 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
-          <label className="block">
+          <label className="block min-w-0">
             <span className="text-[11px] font-mono text-ink-muted uppercase">Nominal (Rp)</span>
             <input
               type="text"
@@ -174,17 +191,17 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
                 const n = parseRupiahInput(e.target.value);
                 setAmountRaw(n ? formatNumberDots(n) : '');
               }}
-              className="mt-1 w-full rounded-input border border-outline bg-surface px-3 py-2 text-sm font-semibold tabular-nums text-ink"
+              className="mt-1 w-full min-w-0 max-w-full rounded-input border border-outline bg-surface px-3 py-2 text-sm font-semibold tabular-nums text-ink"
             />
           </label>
-          <label className="block">
+          <label className="block min-w-0">
             <span className="text-[11px] font-mono text-ink-muted uppercase">Tanggal</span>
             <input
               type="date"
               required
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="mt-1 w-full rounded-input border border-outline bg-surface px-2.5 py-2 text-sm tabular-nums text-ink"
+              className="mt-1 w-full min-w-0 max-w-full rounded-input border border-outline bg-surface px-2.5 py-2 text-sm tabular-nums text-ink"
             />
           </label>
         </div>
