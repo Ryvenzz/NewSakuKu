@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera, ChevronDown, ChevronUp, Image, RefreshCw, Trash2 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { useFinance } from '../store/FinanceContext';
+import { INCOME_CATEGORIES } from '../data/defaultData';
 import { formatNumberDots, formatRupiah, getTodayISO, parseRupiahInput } from '../utils/format';
 import { inferCategory } from '../utils/quickParser';
 import { runReceiptOcr } from '../utils/receiptOcr';
@@ -20,6 +21,7 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
   const galleryRef = useRef<HTMLInputElement>(null);
   const selectedFileRef = useRef<File | null>(null);
   const scanSeqRef = useRef(0);
+  const categoryManualRef = useRef(false);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState('');
@@ -27,7 +29,11 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
   const [amountRaw, setAmountRaw] = useState('');
   const [note, setNote] = useState('');
   const [wallet, setWallet] = useState(state.banks[0] ?? 'GoPay');
+  const [category, setCategory] = useState(state.expenseCategories[0]?.id ?? 'Lainnya');
   const [date, setDate] = useState(getTodayISO());
+
+  const categoryOptions =
+    type === 'income' ? INCOME_CATEGORIES : state.expenseCategories.map((c) => c.id);
 
   // OCR states
   const [ocrBusy, setOcrBusy] = useState(false);
@@ -49,10 +55,14 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
       state.banks.includes(prev) ? prev : state.banks.includes('GoPay') ? 'GoPay' : state.banks[0] ?? 'Tunai'
     );
     setDate(getTodayISO());
+    categoryManualRef.current = false;
+    if (type !== 'transfer') {
+      setCategory(inferCategory(type, note, state.expenseCategories));
+    }
     if (sourceLabel === 'qris') {
       setNote((prev) => prev || 'Pembayaran QRIS');
     }
-  }, [open, sourceLabel, state.banks]);
+  }, [open, sourceLabel, state.banks, state.expenseCategories]);
 
   useEffect(() => {
     return () => {
@@ -81,6 +91,10 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
       setOcrRawText(result.rawText);
       setCandidateAmounts(result.candidateAmounts);
       setType(result.type);
+      categoryManualRef.current = false;
+      if (result.type !== 'transfer') {
+        setCategory(inferCategory(result.type, result.note || result.rawText, state.expenseCategories));
+      }
 
       if (result.amount && result.amount > 0) {
         setAmountRaw(formatNumberDots(result.amount));
@@ -148,17 +162,20 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
     e.preventDefault();
     const amount = parseRupiahInput(amountRaw);
     if (amount <= 0) return;
-    const category =
-      type === 'transfer' ? 'Transfer Antarbank' : inferCategory(type, note, state.expenseCategories);
+    const resolvedCategory =
+      type === 'transfer'
+        ? 'Transfer Antarbank'
+        : category || inferCategory(type, note, state.expenseCategories);
     onApply({
       type,
       amount,
-      category,
+      category: resolvedCategory,
       date,
       note: note.trim() || (sourceLabel === 'qris' ? 'Bukti QRIS' : 'Belanja dari struk'),
       bank: wallet,
     });
     resetImage();
+    categoryManualRef.current = false;
     setAmountRaw('');
     setNote('');
     onClose();
@@ -285,7 +302,13 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
             <button
               key={val}
               type="button"
-              onClick={() => setType(val)}
+              onClick={() => {
+                categoryManualRef.current = false;
+                setType(val);
+                if (val !== 'transfer') {
+                  setCategory(inferCategory(val, note, state.expenseCategories));
+                }
+              }}
               className={`py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 type === val ? 'bg-primary text-primary-foreground' : 'text-ink-muted hover:text-ink'
               }`}
@@ -350,20 +373,42 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
           </div>
         )}
 
-        <label className="block">
-          <span className="text-[11px] font-mono text-ink-muted uppercase">Bank / Dompet</span>
-          <select
-            value={wallet}
-            onChange={(e) => setWallet(e.target.value)}
-            className="mt-1 w-full rounded-input border border-outline bg-surface px-3 py-2 text-sm text-ink"
-          >
-            {state.banks.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className={type === 'transfer' ? '' : 'grid grid-cols-2 gap-2.5'}>
+          <label className="block min-w-0">
+            <span className="text-[11px] font-mono text-ink-muted uppercase">Bank / Dompet</span>
+            <select
+              value={wallet}
+              onChange={(e) => setWallet(e.target.value)}
+              className="mt-1 w-full min-w-0 max-w-full rounded-input border border-outline bg-surface px-3 py-2 text-sm text-ink"
+            >
+              {state.banks.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {type !== 'transfer' && (
+            <label className="block min-w-0">
+              <span className="text-[11px] font-mono text-ink-muted uppercase">Kategori</span>
+              <select
+                value={categoryOptions.includes(category) ? category : categoryOptions[0] ?? 'Lainnya'}
+                onChange={(e) => {
+                  categoryManualRef.current = true;
+                  setCategory(e.target.value);
+                }}
+                className="mt-1 w-full min-w-0 max-w-full rounded-input border border-outline bg-surface px-2.5 py-2 text-sm text-ink"
+              >
+                {categoryOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
 
         <label className="block">
           <span className="text-[11px] font-mono text-ink-muted uppercase">Keterangan / Toko</span>
@@ -371,7 +416,13 @@ export function ReceiptScanModal({ open, onClose, sourceLabel = 'struk', onApply
             type="text"
             placeholder="cth: Belanja Indomaret / Kopi Kenangan"
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setNote(nextVal);
+              if (!categoryManualRef.current && type !== 'transfer') {
+                setCategory(inferCategory(type, nextVal, state.expenseCategories));
+              }
+            }}
             className="mt-1 w-full rounded-input border border-outline bg-surface px-3 py-2 text-sm text-ink"
           />
         </label>
