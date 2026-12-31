@@ -226,7 +226,7 @@ export function QuickChatOverlay() {
   }
 
   return (
-    <div className="h-dvh flex flex-col bg-surface border border-primary/40 shadow-sm">
+    <div className="h-dvh flex flex-col bg-surface sm:border sm:border-primary/35">
       {/* Colored Header with Crisp Bottom Border */}
       <header className="sticky top-0 z-20 bg-featured text-featured-foreground border-b border-featured-border px-3 safe-top-header pb-2.5 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">

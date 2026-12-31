@@ -48,7 +48,7 @@ function AppShell() {
   return (
     <div className="min-h-dvh bg-surface text-ink">
       {isLocked && <PinLockOverlay />}
-      <div className="w-full max-w-[430px] mx-auto min-h-dvh flex flex-col relative border-x border-outline-variant/60 bg-surface">
+      <div className="w-full max-w-[430px] mx-auto min-h-dvh flex flex-col relative sm:border-x sm:border-outline-variant/60 bg-surface">
         {overlay === 'quick_chat' ? (
           <QuickChatOverlay />
         ) : overlay === 'record' ? (

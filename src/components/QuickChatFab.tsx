@@ -1,4 +1,4 @@
-import { MessageSquarePlus } from 'lucide-react';
+import { BotMessageSquare, Sparkles } from 'lucide-react';
 import { useFinance } from '../store/FinanceContext';
 
 export function QuickChatFab() {
@@ -9,17 +9,21 @@ export function QuickChatFab() {
       <button
         type="button"
         onClick={openQuickChat}
-        aria-label="Buka Asisten Catat Cepat"
-        className="pointer-events-auto relative inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground border border-primary-hover/60 px-3.5 py-2.5 text-xs font-bold shadow-lg hover:bg-primary-hover transition-colors"
+        aria-label="Buka Chatbot Catat Cepat"
+        title="Chat Asisten Catat Cepat"
+        className="pointer-events-auto relative w-14 h-14 rounded-full bg-primary text-primary-foreground border border-primary-hover/60 flex items-center justify-center shadow-lg hover:bg-primary-hover active:scale-95 transition-all"
       >
-        <MessageSquarePlus className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-        <span>Catat Cepat</span>
-        {quickChatDraft && (
-          <span
-            aria-hidden="true"
-            className="w-2 h-2 rounded-full bg-status-warning border border-primary"
-          />
-        )}
+        <BotMessageSquare className="w-6 h-6 shrink-0" strokeWidth={2} />
+        <span
+          aria-hidden="true"
+          className={`absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full border border-surface flex items-center justify-center ${
+            quickChatDraft
+              ? 'bg-status-warning text-primary-foreground'
+              : 'bg-featured text-featured-foreground'
+          }`}
+        >
+          <Sparkles className="w-2.5 h-2.5" strokeWidth={2.4} />
+        </span>
       </button>
     </div>
   );
