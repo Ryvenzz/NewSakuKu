@@ -75,7 +75,11 @@ function AppShell() {
           <div
             role="status"
             aria-live="polite"
-            className="fixed bottom-[calc(5rem+var(--app-safe-bottom))] left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-featured text-featured-foreground text-xs font-semibold shadow-lg max-w-[calc(100vw-32px)] truncate border border-featured-border"
+            className={`fixed left-1/2 -translate-x-1/2 z-40 pointer-events-none px-4 py-2 rounded-full bg-featured text-featured-foreground text-xs font-semibold shadow-lg max-w-[calc(100vw-32px)] truncate border border-featured-border ${
+              overlay === 'quick_chat'
+                ? 'top-[calc(4.5rem+var(--app-safe-top))]'
+                : 'bottom-[calc(5rem+var(--app-safe-bottom))]'
+            }`}
           >
             {toast.text}
           </div>

@@ -133,7 +133,8 @@ export function QuickChatOverlay() {
   const [input, setInput] = useState('');
   const [scanOpen, setScanOpen] = useState(false);
   const [expandedCatMsgId, setExpandedCatMsgId] = useState<string | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
+  const hasMountedScrollRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const expenseCategoryNames = useMemo(
@@ -141,15 +142,42 @@ export function QuickChatOverlay() {
     [state.expenseCategories]
   );
 
-  // Scroll to bottom when messages change or overlay opens
+  // Jump cleanly to bottom on open, smooth-scroll on new messages/prompts
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [quickChatMessages.length, quickChatDraft?.awaiting]);
+    const scrollToBottom = (behavior: ScrollBehavior) => {
+      const el = listRef.current;
+      if (!el) return;
+      if (behavior === 'auto') {
+        el.scrollTop = el.scrollHeight;
+      } else {
+        el.scrollTo({ top: el.scrollHeight, behavior });
+      }
+    };
 
-  // Focus composer subtly on open
+    if (!hasMountedScrollRef.current) {
+      hasMountedScrollRef.current = true;
+      let raf2 = 0;
+      const raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          scrollToBottom('auto');
+        });
+      });
+      return () => {
+        window.cancelAnimationFrame(raf1);
+        window.cancelAnimationFrame(raf2);
+      };
+    }
+
+    const raf = window.requestAnimationFrame(() => {
+      scrollToBottom('smooth');
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [quickChatMessages.length, quickChatDraft?.awaiting, expandedCatMsgId]);
+
+  // Focus composer subtly without interrupting scroll position
   useEffect(() => {
     const t = window.setTimeout(() => {
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
     }, 120);
     return () => window.clearTimeout(t);
   }, []);
@@ -248,7 +276,8 @@ export function QuickChatOverlay() {
 
       {/* Message Stream */}
       <main
-        className="flex-1 overflow-y-auto px-3 py-3 space-y-3 bg-surface"
+        ref={listRef}
+        className="flex-1 overflow-y-auto px-3 pt-3 pb-5 space-y-3 bg-surface"
         aria-label="Riwayat obrolan Catat Cepat"
       >
         {/* Welcome Card (persistent greeting at top of conversation) */}
@@ -420,8 +449,6 @@ export function QuickChatOverlay() {
             })}
           </div>
         ))}
-
-        <div ref={endRef} />
       </main>
 
       {/* Active Draft Bar */}

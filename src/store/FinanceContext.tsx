@@ -1099,7 +1099,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           undone: false,
         },
       });
-      showToast(`${savedItems.length} transaksi tercatat`);
     },
     [
       quickChatDraft,
@@ -1109,7 +1108,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       markLastPromptResolved,
       appendQuickChatMessage,
       addTransaction,
-      showToast,
     ]
   );
 
@@ -1184,9 +1182,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           ],
         },
       });
-      showToast('Transaksi dari struk berhasil disimpan');
     },
-    [state.banks, addTransaction, appendQuickChatMessage, showToast]
+    [state.banks, addTransaction, appendQuickChatMessage]
   );
 
   const undoQuickChatMessage = useCallback(
