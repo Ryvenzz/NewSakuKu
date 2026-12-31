@@ -1217,13 +1217,21 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
       const target = quickChatMessages.find((m) => m.id === messageId);
       if (!target || !target.metadata?.savedItems) return;
+      const nextSavedItems = target.metadata.savedItems.map((s) =>
+        s.txId === txId ? { ...s, category: newCategory } : s
+      );
+      const nextContent =
+        nextSavedItems.length === 1
+          ? target.metadata.source === 'STRUK'
+            ? `Hasil scan struk berhasil saya simpan ke kategori ${newCategory}.`
+            : `Siap, sudah saya catat ke kategori ${newCategory}.`
+          : target.content;
       const updatedMsg: QuickChatMessage = {
         ...target,
+        content: nextContent,
         metadata: {
           ...target.metadata,
-          savedItems: target.metadata.savedItems.map((s) =>
-            s.txId === txId ? { ...s, category: newCategory } : s
-          ),
+          savedItems: nextSavedItems,
         },
       };
       setQuickChatMessages((prev) =>
