@@ -14,15 +14,18 @@ import {
   cloudDeleteRecurring,
   cloudDeleteTx,
   cloudEnsureOwnerMember,
+  cloudInsertQuickChatMessage,
   cloudInsertTx,
   cloudJoinGoalByCode,
   cloudLeaveSharedGoal,
+  cloudLoadQuickChatMessages,
   cloudPreviewGoalInvite,
   cloudRecordSharedGoalDelta,
   cloudRenameBank,
   cloudReplaceAllData,
   cloudRevokeGoalInvite,
   cloudSaveGoal,
+  cloudUpdateQuickChatMessage,
   cloudUpdateTx,
   cloudUpsertCategory,
   cloudUpsertDebt,
@@ -43,6 +46,9 @@ import type {
   ExpenseCategory,
   FinanceState,
   PaydayPlan,
+  QuickChatDraft,
+  QuickChatMessage,
+  QuickChatSavedItem,
   QuickParsedItem,
   RecurringRule,
   SavingsGoal,
@@ -50,6 +56,7 @@ import type {
   Transaction,
   TxSubTab,
 } from '../types/finance';
+import { processQuickChatTurn } from '../utils/quickParser';
 import {
   addDaysISO,
   addMonthsISO,
@@ -66,6 +73,54 @@ import {
 const STORAGE_KEY = 'sakuku_v2_state';
 const THEME_KEY = 'sakuku_theme';
 const PENDING_JOIN_KEY = 'sakuku_pending_join_code';
+
+function getQuickChatStorageKey(userId: string | null | undefined): string {
+  return userId ? `sakuku_quick_chat_${userId}` : 'sakuku_quick_chat_local';
+}
+
+function loadStoredQuickChat(userId: string | null | undefined): QuickChatMessage[] {
+  try {
+    const raw = localStorage.getItem(getQuickChatStorageKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (m): m is QuickChatMessage =>
+        Boolean(m) &&
+        typeof m.id === 'string' &&
+        (m.sender === 'user' || m.sender === 'bot') &&
+        typeof m.content === 'string' &&
+        typeof m.createdAt === 'number'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredQuickChat(userId: string | null | undefined, messages: QuickChatMessage[]): void {
+  try {
+    localStorage.setItem(getQuickChatStorageKey(userId), JSON.stringify(messages));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+function mergeQuickChatLists(localList: QuickChatMessage[], cloudList: QuickChatMessage[]): QuickChatMessage[] {
+  const byKey = new Map<string, QuickChatMessage>();
+  for (const m of cloudList) {
+    byKey.set(m.id, m);
+  }
+  const cloudFingerprints = new Set(
+    cloudList.map((m) => `${m.sender}|${m.content}|${Math.floor(m.createdAt / 2000)}`)
+  );
+  for (const m of localList) {
+    if (byKey.has(m.id)) continue;
+    const fp = `${m.sender}|${m.content}|${Math.floor(m.createdAt / 2000)}`;
+    if (cloudFingerprints.has(fp)) continue;
+    byKey.set(m.id, m);
+  }
+  return Array.from(byKey.values()).sort((a, b) => a.createdAt - b.createdAt);
+}
 
 export function getUserDisplayName(user: User | null): string {
   if (!user) return 'Saya';
@@ -122,6 +177,18 @@ interface FinanceContextValue {
   isDark: boolean;
   setThemePref: (pref: ThemePreference) => void;
   toggleTheme: () => void;
+
+  // Quick Chat Assistant (per-account persistent chat)
+  quickChatMessages: QuickChatMessage[];
+  quickChatDraft: QuickChatDraft | null;
+  quickChatCloudReady: boolean;
+  openQuickChat: () => void;
+  sendQuickChatMessage: (text: string) => Promise<void>;
+  pickQuickChatOption: (option: string) => Promise<void>;
+  cancelQuickChatDraft: () => void;
+  applyScanToQuickChat: (item: QuickParsedItem) => Promise<void>;
+  undoQuickChatMessage: (messageId: string) => Promise<void>;
+  updateQuickChatSavedCategory: (messageId: string, txId: string, newCategory: string) => Promise<void>;
 
   // Auth & Cloud
   user: User | null;
@@ -285,6 +352,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [debtsTableReady, setDebtsTableReady] = useState(false);
   const [sharedCollabReady, setSharedCollabReady] = useState(false);
+  const [quickChatMessages, setQuickChatMessages] = useState<QuickChatMessage[]>(() =>
+    loadStoredQuickChat(null)
+  );
+  const [quickChatDraft, setQuickChatDraft] = useState<QuickChatDraft | null>(null);
+  const [quickChatCloudReady, setQuickChatCloudReady] = useState(false);
   const [pendingJoinCode, setPendingJoinCode] = useState<string | null>(null);
   const [joinModalOpen, setJoinModalOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -310,6 +382,41 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       /* ignore quota errors */
     }
   }, [state]);
+
+  // Isolate chat history strictly per account (local vs user.id) and clear draft on account switch
+  const activeUserId = user?.id ?? null;
+  useEffect(() => {
+    let active = true;
+    const localMessages = loadStoredQuickChat(activeUserId);
+    setQuickChatMessages(localMessages);
+    setQuickChatDraft(null);
+
+    if (!user) {
+      setQuickChatCloudReady(false);
+      return;
+    }
+
+    void cloudLoadQuickChatMessages(user).then((res) => {
+      if (!active) return;
+      setQuickChatCloudReady(res.ready);
+      if (res.ready) {
+        setQuickChatMessages((currentLocal) => {
+          const merged = mergeQuickChatLists(currentLocal, res.messages);
+          saveStoredQuickChat(user.id, merged);
+          return merged;
+        });
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [activeUserId, user]);
+
+  // Persist current account's chat messages whenever updated
+  useEffect(() => {
+    saveStoredQuickChat(activeUserId, quickChatMessages);
+  }, [activeUserId, quickChatMessages]);
 
   // Apply & sync theme across tabs + OS preference changes
   const setThemePref = useCallback((pref: ThemePreference) => {
@@ -859,6 +966,277 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       showToast(`${ids.length} transaksi dibatalkan`);
     },
     [user, showToast]
+  );
+
+  const openQuickChat = useCallback(() => {
+    setOverlay('quick_chat');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const appendQuickChatMessage = useCallback(
+    (msg: QuickChatMessage) => {
+      setQuickChatMessages((prev) => [...prev, msg]);
+      if (user && quickChatCloudReady) {
+        void cloudInsertQuickChatMessage(user, msg).then((cloudId) => {
+          if (!cloudId) return;
+          setQuickChatMessages((prev) =>
+            prev.map((item) => (item.id === msg.id ? { ...item, id: cloudId } : item))
+          );
+        });
+      }
+    },
+    [user, quickChatCloudReady]
+  );
+
+  const markLastPromptResolved = useCallback(() => {
+    setQuickChatMessages((prev) => {
+      let targetIdx = -1;
+      for (let i = prev.length - 1; i >= 0; i--) {
+        const m = prev[i];
+        if (m.sender === 'bot' && m.metadata?.promptKind && !m.metadata.optionResolved) {
+          targetIdx = i;
+          break;
+        }
+      }
+      if (targetIdx < 0) return prev;
+      const updatedMsg: QuickChatMessage = {
+        ...prev[targetIdx],
+        metadata: { ...prev[targetIdx].metadata, optionResolved: true },
+      };
+      if (user && quickChatCloudReady) {
+        void cloudUpdateQuickChatMessage(user, updatedMsg);
+      }
+      return prev.map((item, idx) => (idx === targetIdx ? updatedMsg : item));
+    });
+  }, [user, quickChatCloudReady]);
+
+  const runQuickChatInput = useCallback(
+    async (rawText: string) => {
+      const trimmed = rawText.trim();
+      if (!trimmed) return;
+
+      const userMsg: QuickChatMessage = {
+        id: generateId('chat'),
+        sender: 'user',
+        content: trimmed,
+        createdAt: Date.now(),
+      };
+      markLastPromptResolved();
+      appendQuickChatMessage(userMsg);
+
+      const outcome = processQuickChatTurn(
+        trimmed,
+        quickChatDraft,
+        state.banks,
+        state.expenseCategories,
+        state.transactions
+      );
+
+      if (outcome.kind === 'cancelled') {
+        setQuickChatDraft(null);
+        appendQuickChatMessage({
+          id: generateId('chat'),
+          sender: 'bot',
+          content: outcome.reply,
+          createdAt: Date.now() + 1,
+        });
+        return;
+      }
+
+      if (outcome.kind === 'needs_info') {
+        setQuickChatDraft(outcome.draft);
+        appendQuickChatMessage({
+          id: generateId('chat'),
+          sender: 'bot',
+          content: outcome.reply,
+          createdAt: Date.now() + 1,
+          metadata: {
+            promptKind: outcome.promptKind,
+            options: outcome.options,
+            optionResolved: false,
+            excludeBank: outcome.excludeBank ?? null,
+          },
+        });
+        return;
+      }
+
+      // Ready to save transaction(s)
+      setQuickChatDraft(null);
+      const savedItems: QuickChatSavedItem[] = [];
+      for (const item of outcome.items) {
+        const wallet = item.bank || state.banks[0] || 'Tunai';
+        const created = await addTransaction({
+          type: item.type,
+          amount: item.amount,
+          adminFee: item.adminFee ?? 0,
+          category: item.category,
+          wallet,
+          toWallet: item.toBank ?? undefined,
+          date: item.date,
+          note: item.note,
+        });
+        savedItems.push({
+          txId: created.id,
+          type: item.type,
+          amount: item.amount,
+          adminFee: item.adminFee ?? 0,
+          category: item.category,
+          date: item.date,
+          note: item.note,
+          wallet,
+          toWallet: item.toBank ?? undefined,
+        });
+      }
+
+      appendQuickChatMessage({
+        id: generateId('chat'),
+        sender: 'bot',
+        content: outcome.reply,
+        createdAt: Date.now() + 1,
+        metadata: {
+          savedItems,
+          source: 'TEKS',
+          undone: false,
+        },
+      });
+      showToast(`${savedItems.length} transaksi tercatat`);
+    },
+    [
+      quickChatDraft,
+      state.banks,
+      state.expenseCategories,
+      state.transactions,
+      markLastPromptResolved,
+      appendQuickChatMessage,
+      addTransaction,
+      showToast,
+    ]
+  );
+
+  const sendQuickChatMessage = useCallback(
+    async (text: string) => {
+      await runQuickChatInput(text);
+    },
+    [runQuickChatInput]
+  );
+
+  const pickQuickChatOption = useCallback(
+    async (option: string) => {
+      await runQuickChatInput(option);
+    },
+    [runQuickChatInput]
+  );
+
+  const cancelQuickChatDraft = useCallback(() => {
+    if (!quickChatDraft) return;
+    markLastPromptResolved();
+    setQuickChatDraft(null);
+    appendQuickChatMessage({
+      id: generateId('chat'),
+      sender: 'bot',
+      content: 'Oke, catatan yang belum selesai dibatalkan. Kirim pesan baru kapan saja.',
+      createdAt: Date.now(),
+    });
+  }, [quickChatDraft, markLastPromptResolved, appendQuickChatMessage]);
+
+  const applyScanToQuickChat = useCallback(
+    async (item: QuickParsedItem) => {
+      const wallet = item.bank || state.banks[0] || 'Tunai';
+      const created = await addTransaction({
+        type: item.type,
+        amount: item.amount,
+        adminFee: item.adminFee ?? 0,
+        category: item.category,
+        wallet,
+        toWallet: item.toBank ?? undefined,
+        date: item.date,
+        note: item.note,
+      });
+
+      const userMsg: QuickChatMessage = {
+        id: generateId('chat'),
+        sender: 'user',
+        content: `[Scan Struk] ${item.note}`,
+        createdAt: Date.now(),
+      };
+      appendQuickChatMessage(userMsg);
+
+      appendQuickChatMessage({
+        id: generateId('chat'),
+        sender: 'bot',
+        content: `Hasil scan struk berhasil saya simpan ke kategori ${item.category}.`,
+        createdAt: Date.now() + 1,
+        metadata: {
+          source: 'STRUK',
+          undone: false,
+          savedItems: [
+            {
+              txId: created.id,
+              type: item.type,
+              amount: item.amount,
+              adminFee: item.adminFee ?? 0,
+              category: item.category,
+              date: item.date,
+              note: item.note,
+              wallet,
+              toWallet: item.toBank ?? undefined,
+            },
+          ],
+        },
+      });
+      showToast('Transaksi dari struk berhasil disimpan');
+    },
+    [state.banks, addTransaction, appendQuickChatMessage, showToast]
+  );
+
+  const undoQuickChatMessage = useCallback(
+    async (messageId: string) => {
+      const target = quickChatMessages.find((m) => m.id === messageId);
+      const saved = target?.metadata?.savedItems;
+      if (!target || !saved || saved.length === 0 || target.metadata?.undone) return;
+
+      const ids = saved.map((s) => s.txId);
+      await undoTransactions(ids);
+
+      const updatedMsg: QuickChatMessage = {
+        ...target,
+        metadata: { ...target.metadata, undone: true },
+      };
+      setQuickChatMessages((prev) =>
+        prev.map((item) => (item.id === messageId ? updatedMsg : item))
+      );
+      if (user && quickChatCloudReady) {
+        void cloudUpdateQuickChatMessage(user, updatedMsg);
+      }
+    },
+    [quickChatMessages, undoTransactions, user, quickChatCloudReady]
+  );
+
+  const updateQuickChatSavedCategory = useCallback(
+    async (messageId: string, txId: string, newCategory: string) => {
+      const existingTx = state.transactions.find((t) => t.id === txId);
+      if (existingTx) {
+        await updateTransaction({ ...existingTx, category: newCategory });
+      }
+      const target = quickChatMessages.find((m) => m.id === messageId);
+      if (!target || !target.metadata?.savedItems) return;
+      const updatedMsg: QuickChatMessage = {
+        ...target,
+        metadata: {
+          ...target.metadata,
+          savedItems: target.metadata.savedItems.map((s) =>
+            s.txId === txId ? { ...s, category: newCategory } : s
+          ),
+        },
+      };
+      setQuickChatMessages((prev) =>
+        prev.map((item) => (item.id === messageId ? updatedMsg : item))
+      );
+      if (user && quickChatCloudReady) {
+        void cloudUpdateQuickChatMessage(user, updatedMsg);
+      }
+    },
+    [state.transactions, quickChatMessages, updateTransaction, user, quickChatCloudReady]
   );
 
   // CRUD Savings Goals
@@ -1485,6 +1863,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     isDark,
     setThemePref,
     toggleTheme,
+    quickChatMessages,
+    quickChatDraft,
+    quickChatCloudReady,
+    openQuickChat,
+    sendQuickChatMessage,
+    pickQuickChatOption,
+    cancelQuickChatDraft,
+    applyScanToQuickChat,
+    undoQuickChatMessage,
+    updateQuickChatSavedCategory,
     user,
     cloudSyncing,
     debtsTableReady,

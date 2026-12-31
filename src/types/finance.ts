@@ -1,5 +1,5 @@
 export type AppTab = 'dashboard' | 'transactions' | 'savings' | 'budgets' | 'banks' | 'settings';
-export type AppOverlay = 'none' | 'record';
+export type AppOverlay = 'none' | 'record' | 'quick_chat';
 export type TxSubTab = 'history' | 'recurring' | 'debts';
 
 export type TransactionType =
@@ -120,6 +120,8 @@ export interface QuickParsedItem {
   amount: number;
   adminFee?: number;
   category: string;
+  categoryConfidence?: 'high' | 'medium' | 'low';
+  suggestedCategories?: string[];
   date: string;
   note: string;
   bank: string | null;
@@ -127,9 +129,91 @@ export interface QuickParsedItem {
 }
 
 export interface QuickParseResult {
-  status: 'ok' | 'needs_bank' | 'needs_type' | 'needs_amount';
+  status: 'ok' | 'needs_bank' | 'needs_type' | 'needs_amount' | 'needs_category';
   items: QuickParsedItem[];
   message: string;
   missingRole?: 'single' | 'from' | 'to';
   excludeBank?: string | null;
+  categorySuggestions?: string[];
 }
+
+export interface CategoryInferenceResult {
+  category: string;
+  confidence: 'high' | 'medium' | 'low';
+  suggestions: string[];
+}
+
+export interface QuickChatSavedItem {
+  txId: string;
+  type: 'income' | 'expense' | 'transfer';
+  amount: number;
+  adminFee?: number;
+  category: string;
+  date: string;
+  note: string;
+  wallet: string;
+  toWallet?: string;
+}
+
+export type QuickChatPromptKind =
+  | 'type'
+  | 'amount'
+  | 'bank'
+  | 'from_bank'
+  | 'to_bank'
+  | 'category';
+
+export interface QuickChatMessageMetadata {
+  savedItems?: QuickChatSavedItem[];
+  undone?: boolean;
+  promptKind?: QuickChatPromptKind;
+  options?: string[];
+  optionResolved?: boolean;
+  excludeBank?: string | null;
+  source?: 'TEKS' | 'STRUK';
+  itemIndex?: number;
+}
+
+export interface QuickChatMessage {
+  id: string;
+  sender: 'user' | 'bot';
+  content: string;
+  createdAt: number;
+  metadata?: QuickChatMessageMetadata;
+}
+
+export interface QuickChatDraft {
+  type?: 'income' | 'expense' | 'transfer';
+  amount?: number;
+  adminFee?: number;
+  date: string;
+  note?: string;
+  bank?: string | null;
+  toBank?: string | null;
+  category?: string | null;
+  categoryConfidence?: 'high' | 'medium' | 'low';
+  suggestedCategories?: string[];
+  pendingItems?: QuickParsedItem[];
+  awaiting?: QuickChatPromptKind;
+  awaitingItemIndex?: number;
+  rawContext?: string;
+}
+
+export type QuickChatTurnOutcome =
+  | {
+      kind: 'cancelled';
+      reply: string;
+    }
+  | {
+      kind: 'needs_info';
+      reply: string;
+      draft: QuickChatDraft;
+      promptKind: QuickChatPromptKind;
+      options?: string[];
+      excludeBank?: string | null;
+    }
+  | {
+      kind: 'ready';
+      reply: string;
+      items: QuickParsedItem[];
+    };

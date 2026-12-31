@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { BottomNav } from './components/BottomNav';
 import { JoinGoalModal } from './components/JoinGoalModal';
 import { PinLockOverlay } from './components/PinLockOverlay';
+import { QuickChatFab } from './components/QuickChatFab';
+import { QuickChatOverlay } from './components/QuickChatOverlay';
 import { FinanceProvider, useFinance } from './store/FinanceContext';
 import { registerAndroidBackHandler, syncNativeSafeAreaInsets, syncNativeStatusBar } from './utils/nativeShell';
 import { DashboardPage } from './pages/DashboardPage';
@@ -47,7 +49,9 @@ function AppShell() {
     <div className="min-h-dvh bg-surface text-ink">
       {isLocked && <PinLockOverlay />}
       <div className="w-full max-w-[430px] mx-auto min-h-dvh flex flex-col relative border-x border-outline-variant/60 bg-surface">
-        {overlay === 'record' ? (
+        {overlay === 'quick_chat' ? (
+          <QuickChatOverlay />
+        ) : overlay === 'record' ? (
           <RecordPage />
         ) : activeTab === 'dashboard' ? (
           <DashboardPage />
@@ -63,7 +67,8 @@ function AppShell() {
           <AccountPage />
         )}
 
-        <BottomNav />
+        {overlay === 'none' && !isLocked && <QuickChatFab />}
+        {overlay !== 'quick_chat' && <BottomNav />}
         <JoinGoalModal />
 
         {toast && (

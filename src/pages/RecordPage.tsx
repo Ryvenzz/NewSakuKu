@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, X, Camera, QrCode, Info } from 'lucide-react';
+import { ChevronLeft, X, Camera, QrCode, Info, MessageSquareText } from 'lucide-react';
 import { useFinance } from '../store/FinanceContext';
 import { INCOME_CATEGORIES } from '../data/defaultData';
 import {
@@ -8,12 +8,10 @@ import {
   getTodayISO,
   parseRupiahInput,
 } from '../utils/format';
-import { parseQuickEntry } from '../utils/quickParser';
-import type { QuickParsedItem, QuickParseResult } from '../types/finance';
 import { ReceiptScanModal } from '../components/ReceiptScanModal';
 
 const EXAMPLES = [
-  'keluar makan 25k bensin 10k pakai GoPay',
+  'bayar listrik 200k BCA',
   'masuk gaji 6,5jt ke BCA',
   'transfer 500rb dari BCA ke GoPay',
 ];
@@ -30,8 +28,9 @@ export function RecordPage() {
     setOverlay,
     addTransaction,
     updateTransaction,
-    addQuickBatch,
-    undoTransactions,
+    openQuickChat,
+    sendQuickChatMessage,
+    applyScanToQuickChat,
     showToast,
   } = useFinance();
 
@@ -39,11 +38,6 @@ export function RecordPage() {
 
   // Quick Entry State
   const [quickText, setQuickText] = useState('');
-  const [quickResult, setQuickResult] = useState<{
-    parsed: QuickParseResult;
-    createdIds?: string[];
-    source?: 'TEKS' | 'STRUK';
-  } | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
   const [scanMode, setScanMode] = useState<'struk' | 'qris'>('struk');
 
@@ -97,53 +91,19 @@ export function RecordPage() {
   };
 
   const runQuick = async (text: string) => {
-    const res = parseQuickEntry(text, state.banks, state.expenseCategories);
-    if (res.status === 'ok') {
-      const ids = await addQuickBatch(res.items);
-      setQuickResult({ parsed: res, createdIds: ids, source: 'TEKS' });
-      setQuickText('');
-      showToast(`${res.items.length} item tercatat`);
-    } else {
-      setQuickResult({ parsed: res, source: 'TEKS' });
-    }
-  };
-
-  const handlePickBank = async (bank: string) => {
-    if (!quickResult || quickResult.parsed.status !== 'needs_bank') return;
-    const role = quickResult.parsed.missingRole;
-    const nextItems: QuickParsedItem[] = quickResult.parsed.items.map((it) =>
-      role === 'to' ? { ...it, toBank: bank } : { ...it, bank }
-    );
-    if (role === 'from' && nextItems[0] && !nextItems[0].toBank) {
-      setQuickResult({
-        parsed: {
-          status: 'needs_bank',
-          items: nextItems,
-          missingRole: 'to',
-          excludeBank: bank,
-          message: `Pilih tujuan transfer dari ${bank}:`,
-        },
-        source: 'TEKS',
-      });
+    const trimmed = text.trim();
+    if (!trimmed) {
+      openQuickChat();
       return;
     }
-    const ids = await addQuickBatch(nextItems);
-    setQuickResult({
-      parsed: { status: 'ok', items: nextItems, message: `${nextItems.length} item tercatat.` },
-      createdIds: ids,
-      source: 'TEKS',
-    });
     setQuickText('');
+    openQuickChat();
+    await sendQuickChatMessage(trimmed);
   };
 
-  const handleScanApply = async (item: QuickParsedItem) => {
-    const ids = await addQuickBatch([item]);
-    setQuickResult({
-      parsed: { status: 'ok', items: [item], message: '1 item dari struk tercatat.' },
-      createdIds: ids,
-      source: 'STRUK',
-    });
-    showToast('Transaksi dari struk berhasil disimpan');
+  const handleScanApply = async (item: Parameters<typeof applyScanToQuickChat>[0]) => {
+    await applyScanToQuickChat(item);
+    openQuickChat();
   };
 
   const handleManualSubmit = async (e: React.FormEvent) => {
@@ -218,17 +178,22 @@ export function RecordPage() {
       <main className="flex-1 p-3.5 pb-24 flex flex-col gap-3">
         {/* Catat Cepat Card */}
         {!editingTx && (
-          <section className="rounded-card bg-surface-low border border-outline-variant p-3.5 space-y-2.5">
+          <section className="rounded-card bg-primary-soft border border-primary/40 p-3.5 space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-ink">Catat Cepat (Bahasa Alami)</h2>
+                <h2 className="text-sm font-bold text-ink">Catat Cepat (Asisten Chat)</h2>
                 <p className="text-[11px] text-ink-muted">
-                  Ketik keluar, masuk, atau transfer lalu tekan Catat
+                  Ketik bayar, keluar, masuk, atau transfer — tersimpan di riwayat chat
                 </p>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-surface-container text-primary font-mono text-[10px] font-semibold shrink-0">
-                PINTAR
-              </span>
+              <button
+                type="button"
+                onClick={openQuickChat}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-featured text-featured-foreground font-mono text-[10px] font-semibold shrink-0 hover:opacity-90 transition-opacity"
+              >
+                <MessageSquareText className="w-3 h-3" />
+                <span>Buka Obrolan</span>
+              </button>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
@@ -236,13 +201,10 @@ export function RecordPage() {
                 <button
                   key={ex}
                   type="button"
-                  onClick={() => {
-                    setQuickText(ex);
-                    void runQuick(ex);
-                  }}
-                  className="px-2.5 py-1 rounded-full border border-outline-variant bg-surface text-[11px] text-ink-muted hover:text-ink hover:border-outline transition-colors"
+                  onClick={() => void runQuick(ex)}
+                  className="px-2.5 py-1 rounded-full border border-outline-variant bg-surface-low text-[11px] text-ink-muted hover:text-ink hover:border-primary/40 transition-colors"
                 >
-                  {i === 0 ? 'makan 25k bensin 10k' : i === 1 ? 'masuk gaji 6,5jt' : 'transfer 500rb'}
+                  {i === 0 ? 'bayar listrik 200k' : i === 1 ? 'masuk gaji 6,5jt' : 'transfer 500rb'}
                 </button>
               ))}
               <button
@@ -251,7 +213,7 @@ export function RecordPage() {
                   setScanMode('struk');
                   setScanOpen(true);
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-outline bg-surface-container text-[11px] font-semibold text-primary hover:bg-surface-elevated transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-outline bg-surface-low text-[11px] font-semibold text-primary hover:bg-surface-elevated transition-colors"
               >
                 <Camera className="w-3 h-3" />
                 <span>Scan Struk</span>
@@ -262,7 +224,7 @@ export function RecordPage() {
                   setScanMode('qris');
                   setScanOpen(true);
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-outline bg-surface-container text-[11px] font-semibold text-primary hover:bg-surface-elevated transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-outline bg-surface-low text-[11px] font-semibold text-primary hover:bg-surface-elevated transition-colors"
               >
                 <QrCode className="w-3 h-3" />
                 <span>Unggah Bukti QRIS</span>
@@ -276,12 +238,12 @@ export function RecordPage() {
               }}
               className="flex items-center gap-1.5"
             >
-              <div className="flex-1 min-w-0 flex items-center gap-1.5 rounded-full border border-outline bg-surface px-3 py-1.5">
+              <div className="flex-1 min-w-0 flex items-center gap-1.5 rounded-full border border-primary/35 bg-surface-low px-3 py-1.5">
                 <input
                   type="text"
                   value={quickText}
                   onChange={(e) => setQuickText(e.target.value)}
-                  placeholder="cth: makan 25k bensin 10k GoPay"
+                  placeholder="cth: bayar kopi 28k GoPay"
                   className="w-full min-w-0 bg-transparent border-0 p-0 text-xs text-ink placeholder:text-ink-muted focus:outline-none"
                 />
                 <button
@@ -300,82 +262,9 @@ export function RecordPage() {
                 type="submit"
                 className="rounded-full bg-primary text-primary-foreground px-4 py-2 text-xs font-bold shrink-0 hover:bg-primary-hover transition-colors"
               >
-                Catat
+                Kirim
               </button>
             </form>
-
-            {quickResult && (
-              <div className="rounded-xl bg-surface-container border border-outline-variant p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-primary">
-                    {quickResult.parsed.status === 'ok'
-                      ? `${quickResult.parsed.items.length} Item Terdeteksi · ${quickResult.source ?? 'TEKS'}`
-                      : 'Perlu Klarifikasi'}
-                  </span>
-                  {quickResult.createdIds && quickResult.createdIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void undoTransactions(quickResult.createdIds ?? []);
-                        setQuickResult(null);
-                      }}
-                      className="text-[11px] font-bold text-status-error shrink-0"
-                    >
-                      Batalkan semua
-                    </button>
-                  )}
-                </div>
-
-                {quickResult.parsed.status === 'ok' ? (
-                  <div className="divide-y divide-outline-variant">
-                    {quickResult.parsed.items.map((it, idx) => (
-                      <div key={idx} className="py-1.5 flex items-center justify-between gap-2 text-xs">
-                        <span className="text-ink truncate">
-                          <strong>{it.note}</strong>
-                          <span className="text-ink-muted">
-                            {' '}
-                            · {it.bank}
-                            {it.toBank ? ` -> ${it.toBank}` : ''}
-                          </span>
-                        </span>
-                        <span
-                          className={`font-bold tabular-nums shrink-0 ${
-                            it.type === 'income'
-                              ? 'text-status-success'
-                              : it.type === 'expense'
-                                ? 'text-status-error'
-                                : 'text-ink'
-                          }`}
-                        >
-                          {it.type === 'transfer'
-                            ? formatRupiah(it.amount, { masked })
-                            : formatRupiah(it.type === 'income' ? it.amount : -it.amount, { signed: true, masked })}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-ink">{quickResult.parsed.message}</p>
-                )}
-
-                {quickResult.parsed.status === 'needs_bank' && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {state.banks
-                      .filter((b) => b !== quickResult.parsed.excludeBank)
-                      .map((b) => (
-                        <button
-                          key={b}
-                          type="button"
-                          onClick={() => void handlePickBank(b)}
-                          className="px-2.5 py-1 rounded-full border border-outline bg-surface-low text-[11px] font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
-                        >
-                          {b}
-                        </button>
-                      ))}
-                  </div>
-                )}
-              </div>
-            )}
           </section>
         )}
 

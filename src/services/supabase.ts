@@ -4,6 +4,8 @@ import type {
   DebtItem,
   ExpenseCategory,
   FinanceState,
+  QuickChatMessage,
+  QuickChatMessageMetadata,
   RecurringRule,
   SavingsGoal,
   SavingsPartner,
@@ -722,5 +724,90 @@ export async function cloudReplaceAllData(user: User, nextState: FinanceState): 
         goal_id: t.goalId ? (goalMap[t.goalId] ?? null) : null,
       }))
     );
+  }
+}
+
+export async function cloudLoadQuickChatMessages(
+  user: User
+): Promise<{ ready: boolean; messages: QuickChatMessage[] }> {
+  if (!supabase) return { ready: false, messages: [] };
+  try {
+    const { data, error } = await supabase
+      .from('quick_chat_messages')
+      .select('id, sender, content, metadata, created_at')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: true })
+      .limit(500);
+    if (error) {
+      if (isMissingCollabSchemaError(error)) return { ready: false, messages: [] };
+      return { ready: false, messages: [] };
+    }
+    const messages: QuickChatMessage[] = (data ?? []).map((row) => ({
+      id: String(row.id),
+      sender: row.sender === 'user' ? 'user' : 'bot',
+      content: String(row.content ?? ''),
+      metadata:
+        row.metadata && typeof row.metadata === 'object'
+          ? (row.metadata as QuickChatMessageMetadata)
+          : undefined,
+      createdAt: row.created_at ? new Date(String(row.created_at)).getTime() : Date.now(),
+    }));
+    return { ready: true, messages };
+  } catch {
+    return { ready: false, messages: [] };
+  }
+}
+
+export async function cloudInsertQuickChatMessage(
+  user: User,
+  msg: QuickChatMessage
+): Promise<string | null> {
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from('quick_chat_messages')
+      .insert({
+        user_id: user.id,
+        sender: msg.sender,
+        content: msg.content,
+        metadata: msg.metadata ?? {},
+        created_at: new Date(msg.createdAt).toISOString(),
+      })
+      .select('id')
+      .single();
+    if (error || !data) return null;
+    return String(data.id);
+  } catch {
+    return null;
+  }
+}
+
+export async function cloudUpdateQuickChatMessage(
+  user: User,
+  msg: QuickChatMessage
+): Promise<boolean> {
+  if (!supabase || !isUuid(msg.id)) return false;
+  try {
+    const { error } = await supabase
+      .from('quick_chat_messages')
+      .update({
+        content: msg.content,
+        metadata: msg.metadata ?? {},
+      })
+      .eq('id', msg.id)
+      .eq('user_id', user.id);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function cloudClearQuickChatMessages(user: User): Promise<boolean> {
+  if (!supabase) return false;
+  try {
+    const { error } = await supabase.from('quick_chat_messages').delete().eq('user_id', user.id);
+    return !error;
+  } catch {
+    return false;
   }
 }

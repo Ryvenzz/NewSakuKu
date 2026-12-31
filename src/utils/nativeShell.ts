@@ -24,7 +24,7 @@ export function syncNativeSafeAreaInsets(): void {
 export function syncNativeStatusBar(isDark: boolean): void {
   // Sync dynamic web theme-color meta tag
   if (typeof document !== 'undefined') {
-    const color = isDark ? '#16201A' : '#F7F9F5';
+    const color = isDark ? '#1C2320' : '#F7F9F5';
     let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
     if (!meta) {
       meta = document.createElement('meta');
@@ -36,7 +36,7 @@ export function syncNativeStatusBar(isDark: boolean): void {
 
   if (!Capacitor.isNativePlatform()) return;
   try {
-    void StatusBar.setBackgroundColor({ color: isDark ? '#16201A' : '#F7F9F5' });
+    void StatusBar.setBackgroundColor({ color: isDark ? '#1C2320' : '#F7F9F5' });
     // Style.Dark = light icons on dark background; Style.Light = dark icons on light background
     void StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light });
     syncNativeSafeAreaInsets();

@@ -26,6 +26,7 @@ export function AccountPage() {
     cloudSyncing,
     debtsTableReady,
     sharedCollabReady,
+    quickChatCloudReady,
     signInEmail,
     signUpEmail,
     signInGoogle,
@@ -132,11 +133,13 @@ export function AccountPage() {
             </h2>
             <p className="text-[11px] text-ink-muted leading-relaxed mt-0.5">
               {user
-                ? debtsTableReady && sharedCollabReady
-                  ? 'Semua data termasuk Utang/Piutang & undangan Tabungan Bersama tersinkron ke Cloud Supabase.'
+                ? debtsTableReady && sharedCollabReady && quickChatCloudReady
+                  ? 'Semua data termasuk Utang/Piutang, Tabungan Bersama & riwayat Catat Cepat tersinkron ke Cloud Supabase.'
                   : !sharedCollabReady
-                    ? '5 tabel inti tersinkron. Jalankan migrasi SQL 002 untuk mengaktifkan undangan Tabungan Bersama lintas-akun.'
-                    : '5 tabel inti tersinkron. Jalankan migrasi SQL opsional untuk menyinkronkan Utang & Piutang ke Cloud.'
+                    ? '5 tabel inti tersinkron. Jalankan migrasi SQL 002 untuk undangan Tabungan Bersama & 003 untuk sinkron chat Catat Cepat.'
+                    : !quickChatCloudReady
+                      ? 'Data inti & Tabungan Bersama tersinkron. Jalankan migrasi SQL 003 jika ingin menyinkronkan riwayat Catat Cepat ke Cloud.'
+                      : '5 tabel inti tersinkron. Jalankan migrasi SQL 001 untuk menyinkronkan Utang & Piutang ke Cloud.'
                 : 'Masuk untuk menyinkronkan data keuangan & tabungan bersama lewat Cloud Supabase antar HP dan laptop.'}
             </p>
           </div>

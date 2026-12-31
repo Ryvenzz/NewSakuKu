@@ -46,32 +46,32 @@
   color-scheme: light;
 }
 
-/* Deep Sage & Moss Dark palette matching Stitch DESIGN.md */
+/* Soft Sage & Charcoal Dark palette — eye-friendly contrast */
 html.dark {
   color-scheme: dark;
-  --surface: #0E1511;
-  --on-surface: #ECF2ED;
-  --surface-low: #16201A;
-  --surface-container: #1E2B23;
-  --surface-elevated: #24332A;
-  --primary: #86C174;
-  --primary-hover: #9BD08B;
-  --on-primary: #0E1511;
-  --primary-soft: #1E331B;
-  --featured-bg: #1D3B14;
-  --featured-border: #2C5E1A;
-  --featured-inner: #162D10;
-  --featured-text: #ECF2ED;
-  --featured-muted: #B6D3AE;
-  --secondary: #A3B8A9;
-  --outline: #364D3E;
-  --outline-variant: #2B3D31;
-  --success: #6EE798;
-  --success-bg: #152D1F;
-  --warning: #FCD34D;
-  --warning-bg: #312915;
-  --error: #FCA5A5;
-  --error-bg: #341D1D;
+  --surface: #151B18;
+  --on-surface: #D9E2DC;
+  --surface-low: #1C2320;
+  --surface-container: #232C28;
+  --surface-elevated: #2B3631;
+  --primary: #7CB26E;
+  --primary-hover: #8DC080;
+  --on-primary: #121914;
+  --primary-soft: #223325;
+  --featured-bg: #203622;
+  --featured-border: #314D34;
+  --featured-inner: #192B1B;
+  --featured-text: #DCE6DE;
+  --featured-muted: #A9C2AE;
+  --secondary: #98AA9F;
+  --outline: #3A4941;
+  --outline-variant: #2B3731;
+  --success: #6EC48C;
+  --success-bg: #1A2F22;
+  --warning: #DFB864;
+  --warning-bg: #302A1B;
+  --error: #DF8D8D;
+  --error-bg: #332020;
 }
 
 @layer base {
@@ -135,7 +135,7 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background-color: rgba(14, 21, 17, 0.58);
+  background-color: rgba(15, 20, 17, 0.56);
   backdrop-filter: blur(3px);
   overflow: hidden;
   overscroll-behavior: contain;

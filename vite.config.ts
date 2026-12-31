@@ -54,6 +54,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       injectRegister: false,
       includeAssets: [
+        'favicon.ico',
+        'icons/favicon-32x32.png',
         'icons/icon.svg',
         'icons/apple-touch-icon.png',
         'icons/icon-192.png',

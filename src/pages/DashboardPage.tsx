@@ -11,6 +11,8 @@ import {
   Eye,
   EyeOff,
   RefreshCw,
+  Sparkles,
+  MessageSquareText,
 } from 'lucide-react';
 import { useFinance } from '../store/FinanceContext';
 import {
@@ -21,8 +23,6 @@ import {
   formatMonthLabel,
   formatRupiah,
 } from '../utils/format';
-import { parseQuickEntry } from '../utils/quickParser';
-import type { QuickParsedItem, QuickParseResult } from '../types/finance';
 import { CashflowBarChart, CategorySpendingBar } from '../components/Charts';
 import { ReceiptScanModal } from '../components/ReceiptScanModal';
 
@@ -49,18 +49,19 @@ export function DashboardPage() {
     categorySpending,
     upcomingBills,
     recordRecurringNow,
-    addQuickBatch,
-    undoTransactions,
-    showToast,
+    quickChatMessages,
+    quickChatDraft,
+    openQuickChat,
+    sendQuickChatMessage,
+    applyScanToQuickChat,
   } = useFinance();
 
   const masked = state.security.privacyMode;
   const [quickInput, setQuickInput] = useState('');
-  const [quickFeedback, setQuickFeedback] = useState<{
-    result: QuickParseResult;
-    createdIds?: string[];
-  } | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
+
+  const lastChatMessage =
+    quickChatMessages.length > 0 ? quickChatMessages[quickChatMessages.length - 1] : null;
 
   const featuredGoal = state.goals.find((g) => g.isShared) ?? state.goals[0];
   const personalPeek = state.goals.find((g) => g.id !== featuredGoal?.id);
@@ -77,52 +78,19 @@ export function DashboardPage() {
 
   const handleQuickSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = parseQuickEntry(quickInput, state.banks, state.expenseCategories);
-    if (res.status === 'ok') {
-      const ids = await addQuickBatch(res.items);
-      setQuickFeedback({ result: res, createdIds: ids });
-      setQuickInput('');
-      showToast(`${res.items.length} transaksi tercatat`);
-    } else {
-      setQuickFeedback({ result: res });
-    }
-  };
-
-  const handlePickBank = async (bank: string) => {
-    if (!quickFeedback || quickFeedback.result.status !== 'needs_bank') return;
-    const role = quickFeedback.result.missingRole;
-    const nextItems: QuickParsedItem[] = quickFeedback.result.items.map((it) => {
-      if (role === 'to') return { ...it, toBank: bank };
-      return { ...it, bank };
-    });
-    if (role === 'from' && nextItems[0] && !nextItems[0].toBank) {
-      setQuickFeedback({
-        result: {
-          status: 'needs_bank',
-          items: nextItems,
-          missingRole: 'to',
-          excludeBank: bank,
-          message: `Pilih bank / dompet tujuan transfer dari ${bank}:`,
-        },
-      });
+    const text = quickInput.trim();
+    if (!text) {
+      openQuickChat();
       return;
     }
-    const ids = await addQuickBatch(nextItems);
-    setQuickFeedback({
-      result: { status: 'ok', items: nextItems, message: `${nextItems.length} item tercatat.` },
-      createdIds: ids,
-    });
     setQuickInput('');
-    showToast(`${nextItems.length} transaksi tercatat`);
+    openQuickChat();
+    await sendQuickChatMessage(text);
   };
 
-  const handleScanApply = async (item: QuickParsedItem) => {
-    const ids = await addQuickBatch([item]);
-    setQuickFeedback({
-      result: { status: 'ok', items: [item], message: '1 transaksi dari struk tercatat.' },
-      createdIds: ids,
-    });
-    showToast('Transaksi dari struk berhasil disimpan');
+  const handleScanApply = async (item: Parameters<typeof applyScanToQuickChat>[0]) => {
+    await applyScanToQuickChat(item);
+    openQuickChat();
   };
 
   const topBanks = [...state.banks]
@@ -199,108 +167,88 @@ export function DashboardPage() {
         </div>
       </header>
 
-      <main className="flex-1 p-3.5 pb-24 flex flex-col gap-3">
-        {/* Bar Catat Cepat */}
-        <section aria-label="Catat cepat" className="rounded-card bg-surface-low border border-outline-variant p-2 space-y-2">
-          <form onSubmit={(e) => void handleQuickSubmit(e)} className="flex items-center gap-1.5">
-            <span className="px-2 py-1 rounded-md bg-surface-container text-primary font-mono text-[10px] font-semibold shrink-0">
-              CEPAT
-            </span>
-            <input
-              type="text"
-              value={quickInput}
-              onChange={(e) => setQuickInput(e.target.value)}
-              aria-label="Input transaksi cepat"
-              placeholder="cth: keluar kopi 25k GoPay"
-              className="w-full min-w-0 bg-transparent border-0 p-0 text-xs text-ink placeholder:text-ink-muted focus:outline-none"
-            />
+      <main className="flex-1 p-3.5 pb-28 flex flex-col gap-3">
+        {/* Highlighted Featured Card: Asisten Catat Cepat */}
+        <section
+          aria-label="Asisten Catat Cepat"
+          className="rounded-card bg-primary-soft border border-primary/45 p-3 space-y-2.5 shadow-sm"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h2 className="text-[13px] font-bold text-ink leading-tight">Catat Cepat</h2>
+                  <span className="px-1.5 py-0.5 rounded-md bg-featured text-featured-foreground font-mono text-[9px] font-semibold tracking-wider shrink-0">
+                    FITUR UTAMA
+                  </span>
+                </div>
+                <p className="text-[10.5px] text-ink-muted leading-snug">
+                  Chat santai: &quot;bayar listrik 200k BCA&quot;, &quot;masuk gaji&quot;, atau foto struk
+                </p>
+              </div>
+            </div>
+
             <button
               type="button"
-              onClick={() => setScanOpen(true)}
-              aria-label="Scan Struk"
-              title="Scan Struk"
-              className="w-7 h-7 rounded-lg border border-outline bg-surface-container flex items-center justify-center text-primary hover:bg-surface-elevated shrink-0 transition-colors"
+              onClick={openQuickChat}
+              className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-surface-low px-2.5 py-1 text-[10.5px] font-bold text-primary shrink-0 hover:bg-primary hover:text-primary-foreground transition-colors"
             >
-              <Camera className="w-3.5 h-3.5" />
+              <MessageSquareText className="w-3 h-3" />
+              <span>Buka Chat</span>
             </button>
+          </div>
+
+          <form onSubmit={(e) => void handleQuickSubmit(e)} className="flex items-center gap-1.5">
+            <div className="flex-1 min-w-0 flex items-center gap-1.5 rounded-xl border border-primary/35 bg-surface-low px-2.5 py-2">
+              <input
+                type="text"
+                value={quickInput}
+                onChange={(e) => setQuickInput(e.target.value)}
+                aria-label="Input transaksi cepat"
+                placeholder="cth: bayar kopi 28k GoPay..."
+                className="w-full min-w-0 bg-transparent border-0 p-0 text-xs text-ink placeholder:text-ink-muted focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setScanOpen(true)}
+                aria-label="Scan Struk"
+                title="Scan Struk"
+                className="w-6 h-6 rounded-lg bg-surface-container border border-outline-variant flex items-center justify-center text-primary hover:bg-surface-elevated shrink-0 transition-colors"
+              >
+                <Camera className="w-3.5 h-3.5" />
+              </button>
+            </div>
             <button
               type="submit"
-              className="rounded-lg bg-primary text-primary-foreground px-3 py-1.5 text-xs font-bold shrink-0 hover:bg-primary-hover transition-colors"
+              className="rounded-xl bg-primary text-primary-foreground px-3.5 py-2 text-xs font-bold shrink-0 hover:bg-primary-hover transition-colors"
             >
-              Catat
+              Kirim
             </button>
           </form>
 
-          {quickFeedback && (
-            <div className="rounded-xl bg-surface-container border border-outline-variant px-3 py-2 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-ink">{quickFeedback.result.message}</span>
-                {quickFeedback.createdIds && quickFeedback.createdIds.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const ids = quickFeedback.createdIds ?? [];
-                      void undoTransactions(ids);
-                      setQuickFeedback(null);
-                    }}
-                    className="text-[11px] font-bold text-status-error shrink-0"
-                  >
-                    Batalkan semua
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setQuickFeedback(null)}
-                    className="text-[11px] font-semibold text-ink-muted shrink-0"
-                  >
-                    Tutup
-                  </button>
-                )}
-              </div>
-
-              {quickFeedback.result.status === 'ok' && (
-                <div className="space-y-1">
-                  {quickFeedback.result.items.map((it, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-xs">
-                      <span className="text-ink-muted truncate">
-                        {it.note} · {it.bank}
-                        {it.toBank ? ` -> ${it.toBank}` : ''}
-                      </span>
-                      <span
-                        className={`font-semibold tabular-nums shrink-0 ${
-                          it.type === 'income'
-                            ? 'text-status-success'
-                            : it.type === 'expense'
-                              ? 'text-status-error'
-                              : 'text-ink'
-                        }`}
-                      >
-                        {it.type === 'transfer'
-                          ? formatRupiah(it.amount, { masked })
-                          : formatRupiah(it.type === 'income' ? it.amount : -it.amount, { signed: true, masked })}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {quickFeedback.result.status === 'needs_bank' && (
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {state.banks
-                    .filter((b) => b !== quickFeedback.result.excludeBank)
-                    .map((b) => (
-                      <button
-                        key={b}
-                        type="button"
-                        onClick={() => void handlePickBank(b)}
-                        className="px-2.5 py-1 rounded-full border border-outline bg-surface-low text-[11px] font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
-                      >
-                        {b}
-                      </button>
-                    ))}
-                </div>
-              )}
-            </div>
+          {(lastChatMessage || quickChatDraft) && (
+            <button
+              type="button"
+              onClick={openQuickChat}
+              className="w-full text-left rounded-xl bg-surface-low border border-outline-variant px-2.5 py-1.5 flex items-center justify-between gap-2 hover:border-primary/40 transition-colors"
+            >
+              <span className="text-[11px] text-ink-muted truncate">
+                <strong className="text-ink font-semibold">
+                  {quickChatDraft
+                    ? 'Melengkapi: '
+                    : lastChatMessage?.sender === 'user'
+                      ? 'Kamu: '
+                      : 'Asisten: '}
+                </strong>
+                {quickChatDraft
+                  ? 'Tap untuk lanjutkan catatan terakhir'
+                  : lastChatMessage?.content}
+              </span>
+              <span className="text-[10px] font-bold text-primary shrink-0">Lihat</span>
+            </button>
           )}
         </section>
 
