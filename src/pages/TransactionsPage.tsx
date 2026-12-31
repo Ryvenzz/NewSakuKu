@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { useFinance } from '../store/FinanceContext';
 import {
@@ -49,6 +49,9 @@ export function TransactionsPage() {
   const [recFreq, setRecFreq] = useState<RecurringFrequency>('monthly');
   const [recDue, setRecDue] = useState(getTodayISO());
   const [recRemind, setRecRemind] = useState('7');
+  const [recSaving, setRecSaving] = useState(false);
+  const [recError, setRecError] = useState('');
+  const recSavingRef = useRef(false);
 
   const allCategories = useMemo(() => {
     const set = new Set<string>([
@@ -130,26 +133,41 @@ export function TransactionsPage() {
       setRecDue(getTodayISO());
       setRecRemind('7');
     }
+    setRecError('');
+    setRecSaving(false);
+    recSavingRef.current = false;
     setRecModalOpen(true);
   };
 
   const handleSaveRecurring = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (recSavingRef.current) return;
     const amount = parseRupiahInput(recAmount);
-    if (!recName.trim() || amount <= 0) return;
-    await saveRecurring({
-      id: editingRec?.id,
-      type: recType,
-      name: recName.trim(),
-      amount,
-      category: recCategory,
-      wallet: recWallet,
-      frequency: recFreq,
-      nextDueDate: recDue,
-      remindDaysBefore: Math.max(0, parseInt(recRemind, 10) || 0),
-      isActive: editingRec ? editingRec.isActive : true,
-    });
-    setRecModalOpen(false);
+    if (!recName.trim() || amount <= 0) {
+      setRecError('Nama jadwal dan nominal lebih dari Rp0 wajib diisi.');
+      return;
+    }
+    recSavingRef.current = true;
+    setRecSaving(true);
+    setRecError('');
+    try {
+      await saveRecurring({
+        id: editingRec?.id,
+        type: recType,
+        name: recName.trim(),
+        amount,
+        category: recCategory,
+        wallet: recWallet,
+        frequency: recFreq,
+        nextDueDate: recDue,
+        remindDaysBefore: Math.max(0, parseInt(recRemind, 10) || 0),
+        isActive: editingRec ? editingRec.isActive : true,
+      });
+      setRecModalOpen(false);
+    } finally {
+      recSavingRef.current = false;
+      setRecSaving(false);
+    }
   };
 
   return (
@@ -637,6 +655,12 @@ export function TransactionsPage() {
             </label>
           </div>
 
+          {recError && (
+            <p className="rounded-xl border border-status-error/30 bg-status-error-bg px-3 py-2 text-xs text-status-error">
+              {recError}
+            </p>
+          )}
+
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button
               type="button"
@@ -647,9 +671,10 @@ export function TransactionsPage() {
             </button>
             <button
               type="submit"
-              className="py-2.5 rounded-full bg-primary text-primary-foreground text-xs font-bold hover:bg-primary-hover"
+              disabled={recSaving}
+              className="py-2.5 rounded-full bg-primary text-primary-foreground text-xs font-bold hover:bg-primary-hover disabled:opacity-60"
             >
-              Simpan Jadwal
+              {recSaving ? 'Menyimpan...' : editingRec ? 'Simpan Perubahan' : 'Simpan Jadwal'}
             </button>
           </div>
         </form>

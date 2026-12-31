@@ -1591,16 +1591,21 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         recurring: isEdit ? prev.recurring.map((r) => (r.id === tempId ? rule : r)) : [...prev.recurring, rule],
       }));
+      showToast(
+        isEdit
+          ? `Jadwal "${rule.name}" diperbarui`
+          : `Jadwal "${rule.name}" berhasil ditambahkan`
+      );
       if (user) {
-        const cloudId = await cloudUpsertRecurring(user, rule);
-        if (cloudId && cloudId !== tempId) {
-          setState((prev) => ({
-            ...prev,
-            recurring: prev.recurring.map((r) => (r.id === tempId ? { ...r, id: cloudId } : r)),
-          }));
-        }
+        void cloudUpsertRecurring(user, rule).then((cloudId) => {
+          if (cloudId && cloudId !== tempId) {
+            setState((prev) => ({
+              ...prev,
+              recurring: prev.recurring.map((r) => (r.id === tempId ? { ...r, id: cloudId } : r)),
+            }));
+          }
+        });
       }
-      showToast(isEdit ? 'Jadwal rutin diperbarui' : 'Jadwal rutin ditambahkan');
     },
     [state.recurring, user, showToast]
   );

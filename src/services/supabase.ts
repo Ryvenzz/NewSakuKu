@@ -617,29 +617,47 @@ export async function cloudLeaveSharedGoal(goalId: string): Promise<{ ok: boolea
 
 export async function cloudUpsertRecurring(user: User, rule: RecurringRule): Promise<string | null> {
   if (!supabase) return null;
-  const payload = {
-    user_id: user.id,
-    type: rule.type,
-    name: rule.name,
-    amount: rule.amount,
-    category: rule.category,
-    wallet: rule.wallet,
-    frequency: rule.frequency,
-    next_due_date: rule.nextDueDate,
-    remind_days_before: rule.remindDaysBefore,
-    is_active: rule.isActive,
-  };
-  if (isUuid(rule.id)) {
-    await supabase.from('recurring_transactions').update(payload).eq('id', rule.id).eq('user_id', user.id);
-    return rule.id;
+  try {
+    const payload = {
+      user_id: user.id,
+      type: rule.type,
+      name: rule.name,
+      amount: rule.amount,
+      category: rule.category,
+      wallet: rule.wallet,
+      frequency: rule.frequency,
+      next_due_date: rule.nextDueDate,
+      remind_days_before: rule.remindDaysBefore,
+      is_active: rule.isActive,
+    };
+    if (isUuid(rule.id)) {
+      const { error } = await supabase
+        .from('recurring_transactions')
+        .update(payload)
+        .eq('id', rule.id)
+        .eq('user_id', user.id);
+      if (error) return null;
+      return rule.id;
+    }
+    const { data, error } = await supabase
+      .from('recurring_transactions')
+      .insert(payload)
+      .select('id')
+      .single();
+    if (error || !data) return null;
+    return data.id as string;
+  } catch {
+    return null;
   }
-  const { data } = await supabase.from('recurring_transactions').insert(payload).select('id').single();
-  return data ? (data.id as string) : null;
 }
 
 export async function cloudDeleteRecurring(user: User, id: string): Promise<void> {
   if (!supabase || !isUuid(id)) return;
-  await supabase.from('recurring_transactions').delete().eq('id', id).eq('user_id', user.id);
+  try {
+    await supabase.from('recurring_transactions').delete().eq('id', id).eq('user_id', user.id);
+  } catch {
+    /* ignore network or schema errors */
+  }
 }
 
 export async function cloudUpsertDebt(user: User, debt: DebtItem): Promise<string | null> {
