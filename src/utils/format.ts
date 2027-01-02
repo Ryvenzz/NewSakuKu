@@ -213,3 +213,74 @@ export function formatDueBadge(daysLeft: number): { label: string; urgent: boole
   if (daysLeft === 1) return { label: 'Besok', urgent: true };
   return { label: `${daysLeft} hari lagi`, urgent: daysLeft <= 3 };
 }
+
+export interface PaydayCycleRange {
+  startISO: string;
+  endISO: string;
+  label: string;
+  isCustomCycle: boolean;
+  paydayDay: number | null;
+}
+
+function clampedDateISO(year: number, monthIndex0: number, day: number): string {
+  const normalized = new Date(year, monthIndex0, 1);
+  const lastDay = new Date(normalized.getFullYear(), normalized.getMonth() + 1, 0).getDate();
+  const safeDay = Math.max(1, Math.min(day, lastDay));
+  return formatLocalISO(new Date(normalized.getFullYear(), normalized.getMonth(), safeDay));
+}
+
+export function getPaydayCycleRange(ym: string, paydayDay: number | null): PaydayCycleRange {
+  const parts = ym.split('-').map(Number);
+  const year = parts[0];
+  const month1 = parts[1];
+  if (!year || !month1 || month1 < 1 || month1 > 12) {
+    return {
+      startISO: `${ym}-01`,
+      endISO: `${ym}-31`,
+      label: ym,
+      isCustomCycle: false,
+      paydayDay: null,
+    };
+  }
+  const monthIdx0 = month1 - 1;
+  const normalizedDay =
+    typeof paydayDay === 'number' && Number.isFinite(paydayDay)
+      ? Math.max(1, Math.min(31, Math.round(paydayDay)))
+      : null;
+
+  if (!normalizedDay || normalizedDay <= 1) {
+    const startISO = clampedDateISO(year, monthIdx0, 1);
+    const endISO = clampedDateISO(year, monthIdx0, 31);
+    return {
+      startISO,
+      endISO,
+      label: `${formatDateDayMonth(startISO)} - ${formatDateDayMonth(endISO)}`,
+      isCustomCycle: false,
+      paydayDay: normalizedDay,
+    };
+  }
+
+  let startISO: string;
+  let nextStartISO: string;
+  if (normalizedDay <= 15) {
+    startISO = clampedDateISO(year, monthIdx0, normalizedDay);
+    nextStartISO = clampedDateISO(year, monthIdx0 + 1, normalizedDay);
+  } else {
+    startISO = clampedDateISO(year, monthIdx0 - 1, normalizedDay);
+    nextStartISO = clampedDateISO(year, monthIdx0, normalizedDay);
+  }
+
+  const endISO = addDaysISO(nextStartISO, -1);
+  return {
+    startISO,
+    endISO,
+    label: `${formatDateDayMonth(startISO)} - ${formatDateDayMonth(endISO)}`,
+    isCustomCycle: true,
+    paydayDay: normalizedDay,
+  };
+}
+
+export function isDateInRange(iso: string, startISO: string, endISO: string): boolean {
+  if (!iso) return false;
+  return iso >= startISO && iso <= endISO;
+}

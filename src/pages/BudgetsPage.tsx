@@ -4,9 +4,13 @@ import { BUDGET_COLORS, BUDGET_ICON_KEYS, INCOME_CATEGORIES } from '../data/defa
 import type { ExpenseCategory } from '../types/finance';
 import {
   computeMonthlyRecommendation,
+  formatLocalISO,
   formatMonthLabel,
   formatNumberDots,
   formatRupiah,
+  getPaydayCycleRange,
+  getTodayISO,
+  isDateInRange,
   parseRupiahInput,
 } from '../utils/format';
 import { CategoryIcon } from '../components/IconRegistry';
@@ -41,15 +45,63 @@ export function BudgetsPage() {
   const [savingsDraft, setSavingsDraft] = useState(formatNumberDots(plan.savingsAmount));
   const [budgetDraft, setBudgetDraft] = useState(formatNumberDots(plan.budgetAmount));
 
+  const isAuto = plan.autoMode !== false;
+  const includedIncomeCategories = useMemo(
+    () =>
+      Array.isArray(plan.includedIncomeCategories) && plan.includedIncomeCategories.length > 0
+        ? plan.includedIncomeCategories
+        : ['Gaji'],
+    [plan.includedIncomeCategories]
+  );
+
+  // Detect active monthly income recurring rule to align Budget cycle with user's payday
+  const paydayRule = useMemo(() => {
+    const monthlyIncomes = state.recurring.filter(
+      (r) => r.isActive && r.type === 'income' && r.frequency === 'monthly' && r.nextDueDate
+    );
+    return (
+      monthlyIncomes.find((r) => r.category === 'Gaji' || /gaji|salary/i.test(r.name)) ??
+      monthlyIncomes.find((r) => includedIncomeCategories.includes(r.category)) ??
+      null
+    );
+  }, [state.recurring, includedIncomeCategories]);
+
+  const paydayDay = useMemo(() => {
+    if (!paydayRule?.nextDueDate) return null;
+    const parts = paydayRule.nextDueDate.split('-');
+    const d = parseInt(parts[2] ?? '', 10);
+    return Number.isFinite(d) && d >= 1 && d <= 31 ? d : null;
+  }, [paydayRule]);
+
+  const cycleRange = useMemo(
+    () => getPaydayCycleRange(selectedMonth, paydayDay),
+    [selectedMonth, paydayDay]
+  );
+
+  // Ensure end-of-month payday users can always select the active upcoming cycle
+  const budgetMonths = useMemo(() => {
+    const set = new Set<string>(availableMonths);
+    if (paydayDay && paydayDay >= 16) {
+      const today = getTodayISO();
+      const todayDay = parseInt(today.slice(8, 10), 10);
+      if (todayDay >= paydayDay) {
+        const [ty, tm] = today.slice(0, 7).split('-').map(Number);
+        const nextYM = formatLocalISO(new Date(ty, tm, 1)).slice(0, 7);
+        set.add(nextYM);
+      }
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [availableMonths, paydayDay]);
+
   const spendingByCategory = useMemo(() => {
     const map: Record<string, number> = {};
     for (const tx of state.transactions) {
-      if (tx.date.startsWith(selectedMonth) && tx.type === 'expense') {
+      if (tx.type === 'expense' && isDateInRange(tx.date, cycleRange.startISO, cycleRange.endISO)) {
         map[tx.category] = (map[tx.category] ?? 0) + tx.amount;
       }
     }
     return map;
-  }, [state.transactions, selectedMonth]);
+  }, [state.transactions, cycleRange.startISO, cycleRange.endISO]);
 
   const totalBudget = useMemo(
     () => state.expenseCategories.reduce((s, c) => s + (state.budgets[c.id] ?? 0), 0),
@@ -63,25 +115,16 @@ export function BudgetsPage() {
 
   const totalPct = totalBudget > 0 ? Math.min(100, Math.round((totalSpent / totalBudget) * 100)) : 0;
 
-  const isAuto = plan.autoMode !== false;
-  const includedIncomeCategories = useMemo(
-    () =>
-      Array.isArray(plan.includedIncomeCategories) && plan.includedIncomeCategories.length > 0
-        ? plan.includedIncomeCategories
-        : ['Gaji'],
-    [plan.includedIncomeCategories]
-  );
-
   const txIncomeAmount = useMemo(() => {
     return state.transactions
       .filter(
         (tx) =>
-          tx.date.startsWith(selectedMonth) &&
           tx.type === 'income' &&
-          includedIncomeCategories.includes(tx.category)
+          includedIncomeCategories.includes(tx.category) &&
+          isDateInRange(tx.date, cycleRange.startISO, cycleRange.endISO)
       )
       .reduce((sum, tx) => sum + tx.amount, 0);
-  }, [state.transactions, selectedMonth, includedIncomeCategories]);
+  }, [state.transactions, cycleRange.startISO, cycleRange.endISO, includedIncomeCategories]);
 
   const recurringIncomeAmount = useMemo(() => {
     return state.recurring
@@ -101,7 +144,9 @@ export function BudgetsPage() {
   const autoSalaryAmount = txIncomeAmount > 0 ? txIncomeAmount : recurringIncomeAmount;
   const salarySourceLabel =
     txIncomeAmount > 0
-      ? 'Dari pemasukan bulan ini'
+      ? cycleRange.isCustomCycle
+        ? 'Dari pemasukan siklus ini'
+        : 'Dari pemasukan bulan ini'
       : recurringIncomeAmount > 0
         ? 'Estimasi jadwal rutin'
         : 'Belum ada pemasukan';
@@ -208,7 +253,7 @@ export function BudgetsPage() {
             onChange={(e) => setSelectedMonth(e.target.value)}
             className="bg-transparent text-[11px] font-medium text-ink-muted p-0 border-0 focus:outline-none"
           >
-            {availableMonths.map((ym) => (
+            {budgetMonths.map((ym) => (
               <option key={ym} value={ym} className="bg-surface-low text-ink">
                 {formatMonthLabel(ym)}
               </option>
@@ -232,10 +277,17 @@ export function BudgetsPage() {
         {/* Summary Usage Card */}
         <section className="rounded-card bg-surface-low border border-outline-variant p-3.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-ink-muted">
-              Total Penggunaan
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-surface-container text-[11px] font-mono font-semibold text-primary">
+            <div className="min-w-0">
+              <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-ink-muted block">
+                Total Penggunaan
+              </span>
+              {cycleRange.isCustomCycle && (
+                <span className="text-[10.5px] font-mono text-primary">
+                  Siklus {cycleRange.label}
+                </span>
+              )}
+            </div>
+            <span className="px-2 py-0.5 rounded-full bg-surface-container text-[11px] font-mono font-semibold text-primary shrink-0">
               {totalPct}%
             </span>
           </div>
@@ -265,8 +317,16 @@ export function BudgetsPage() {
               <p className="text-[11px] font-mono text-ink-muted">
                 Payday Planner · {formatRupiah(effectiveSalary, { masked })}
               </p>
+              <p className="text-[10.5px] text-ink-muted mt-0.5">
+                {cycleRange.isCustomCycle && paydayRule
+                  ? `Siklus ${cycleRange.label} · Gajian tgl ${paydayDay} (${paydayRule.name})`
+                  : `Bulan kalender · ${cycleRange.label}`}
+              </p>
               {isAuto && (
-                <p className="text-[10.5px] text-ink-muted mt-0.5">{salarySourceLabel}</p>
+                <p className="text-[10.5px] text-primary mt-0.5">
+                  {salarySourceLabel}
+                  {!paydayRule ? ' · Tambah Pemasukan Rutin di Transaksi -> Rutin untuk siklus gajian' : ''}
+                </p>
               )}
             </div>
             {isAuto ? (
