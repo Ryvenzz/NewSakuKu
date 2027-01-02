@@ -361,34 +361,42 @@ export async function cloudUpsertCategory(
   sortOrder: number
 ): Promise<void> {
   if (!supabase) return;
-  if (oldKey) {
-    const { error } = await supabase
-      .from('categories')
-      .update({ name: cat.id, icon: cat.icon, color: cat.color, monthly_limit: limit })
-      .eq('user_id', user.id)
-      .eq('name', oldKey);
-    if (!error && oldKey !== cat.id) {
-      await supabase
-        .from('transactions')
-        .update({ category: cat.id })
+  try {
+    if (oldKey) {
+      const { error } = await supabase
+        .from('categories')
+        .update({ name: cat.id, icon: cat.icon, color: cat.color, monthly_limit: limit })
         .eq('user_id', user.id)
-        .eq('category', oldKey);
+        .eq('name', oldKey);
+      if (!error && oldKey !== cat.id) {
+        await supabase
+          .from('transactions')
+          .update({ category: cat.id })
+          .eq('user_id', user.id)
+          .eq('category', oldKey);
+      }
+    } else {
+      await supabase.from('categories').insert({
+        user_id: user.id,
+        name: cat.id,
+        icon: cat.icon,
+        color: cat.color,
+        monthly_limit: limit,
+        sort_order: sortOrder,
+      });
     }
-  } else {
-    await supabase.from('categories').insert({
-      user_id: user.id,
-      name: cat.id,
-      icon: cat.icon,
-      color: cat.color,
-      monthly_limit: limit,
-      sort_order: sortOrder,
-    });
+  } catch {
+    /* ignore transient cloud errors */
   }
 }
 
 export async function cloudDeleteCategory(user: User, name: string): Promise<void> {
   if (!supabase) return;
-  await supabase.from('categories').delete().eq('user_id', user.id).eq('name', name);
+  try {
+    await supabase.from('categories').delete().eq('user_id', user.id).eq('name', name);
+  } catch {
+    /* ignore transient cloud errors */
+  }
 }
 
 export async function cloudSaveGoal(user: User, goal: SavingsGoal, isEdit: boolean): Promise<string | null> {

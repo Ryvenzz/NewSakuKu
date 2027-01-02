@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useFinance } from '../store/FinanceContext';
 import { BUDGET_COLORS, BUDGET_ICON_KEYS, INCOME_CATEGORIES } from '../data/defaultData';
 import type { ExpenseCategory } from '../types/finance';
@@ -31,7 +31,11 @@ export function BudgetsPage() {
   const masked = state.security.privacyMode;
   const plan = state.paydayPlan;
 
-  // Inline Add/Edit Category Form
+  // Add/Edit Category Modal
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [catSaving, setCatSaving] = useState(false);
+  const [catError, setCatError] = useState('');
+  const catSavingRef = useRef(false);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [catName, setCatName] = useState('');
   const [catLimit, setCatLimit] = useState('500.000');
@@ -195,22 +199,57 @@ export function BudgetsPage() {
     updatePaydayPlan({ ...plan, autoMode: true, includedIncomeCategories: next });
   };
 
+  const openNewCategoryModal = () => {
+    setEditingKey(null);
+    setCatName('');
+    setCatLimit('500.000');
+    setCatColor(BUDGET_COLORS[0]);
+    setCatIcon('heart');
+    setCatError('');
+    setCatSaving(false);
+    catSavingRef.current = false;
+    setCatModalOpen(true);
+  };
+
   const handleEditCategory = (cat: ExpenseCategory) => {
     setEditingKey(cat.id);
     setCatName(cat.id);
     setCatLimit(formatNumberDots(state.budgets[cat.id] ?? 0));
     setCatColor(cat.color);
     setCatIcon(cat.icon);
+    setCatError('');
+    setCatSaving(false);
+    catSavingRef.current = false;
+    setCatModalOpen(true);
   };
 
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (catSavingRef.current) return;
+    const cleanName = catName.trim();
+    if (!cleanName) {
+      setCatError('Nama jenis anggaran wajib diisi.');
+      return;
+    }
+    const isDuplicate = state.expenseCategories.some(
+      (c) => c.id !== editingKey && c.id.toLowerCase() === cleanName.toLowerCase()
+    );
+    if (isDuplicate) {
+      setCatError('Nama jenis anggaran tersebut sudah ada.');
+      return;
+    }
     const limit = parseRupiahInput(catLimit);
-    if (!catName.trim()) return;
-    await saveCategory(editingKey, { id: catName.trim(), icon: catIcon, color: catColor }, limit);
-    setEditingKey(null);
-    setCatName('');
-    setCatLimit('500.000');
+    catSavingRef.current = true;
+    setCatSaving(true);
+    setCatError('');
+    try {
+      await saveCategory(editingKey, { id: cleanName, icon: catIcon, color: catColor }, limit);
+      setCatModalOpen(false);
+      setEditingKey(null);
+    } finally {
+      catSavingRef.current = false;
+      setCatSaving(false);
+    }
   };
 
   const openPaydayModal = () => {
@@ -260,17 +299,13 @@ export function BudgetsPage() {
             ))}
           </select>
         </div>
-        <a
-          href="#form-jenis-anggaran"
-          onClick={() => {
-            setEditingKey(null);
-            setCatName('');
-            setCatLimit('500.000');
-          }}
+        <button
+          type="button"
+          onClick={openNewCategoryModal}
           className="rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-xs font-bold shrink-0 hover:bg-primary-hover transition-colors"
         >
           + Tambah
-        </a>
+        </button>
       </header>
 
       <main className="flex-1 p-3.5 pb-24 flex flex-col gap-3">
@@ -550,111 +585,108 @@ export function BudgetsPage() {
             );
           })}
         </div>
-
-        {/* Inline Add / Edit Category Card */}
-        <section
-          id="form-jenis-anggaran"
-          className="rounded-card bg-surface-container border border-outline-variant p-3.5"
-        >
-          <form onSubmit={(e) => void handleSaveCategory(e)} className="space-y-3">
-            <h2 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-ink-muted">
-              {editingKey ? `Edit Jenis Anggaran: ${editingKey}` : 'Tambah / Edit Jenis Anggaran'}
-            </h2>
-            <div className="grid grid-cols-2 gap-2.5">
-              <label className="block">
-                <span className="text-[11px] text-ink-muted">Nama Jenis Anggaran</span>
-                <input
-                  type="text"
-                  required
-                  placeholder="cth: Sedekah / AI"
-                  value={catName}
-                  onChange={(e) => setCatName(e.target.value)}
-                  className="mt-1 w-full rounded-input border border-outline bg-surface-low px-3 py-2 text-xs text-ink"
-                />
-              </label>
-              <label className="block">
-                <span className="text-[11px] text-ink-muted">Batas Bulanan (Rp)</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  required
-                  placeholder="500.000"
-                  value={catLimit}
-                  onChange={(e) => {
-                    const n = parseRupiahInput(e.target.value);
-                    setCatLimit(n ? formatNumberDots(n) : '0');
-                  }}
-                  className="mt-1 w-full rounded-input border border-outline bg-surface-low px-3 py-2 text-xs font-semibold tabular-nums text-ink"
-                />
-              </label>
-            </div>
-
-            <div className="space-y-1.5">
-              <span className="text-[11px] text-ink-muted block">Pilih Warna</span>
-              <div className="flex flex-wrap gap-1.5">
-                {BUDGET_COLORS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    aria-label={`Warna ${hex}`}
-                    onClick={() => setCatColor(hex)}
-                    className={`w-6 h-6 rounded-full transition-transform ${
-                      catColor === hex ? 'ring-2 ring-offset-2 ring-primary scale-105' : ''
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <span className="text-[11px] text-ink-muted block">Pilih Ikon</span>
-              <div className="grid grid-cols-7 gap-1.5 max-h-36 overflow-y-auto p-1">
-                {BUDGET_ICON_KEYS.map(({ id, label }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    title={label}
-                    aria-label={label}
-                    onClick={() => setCatIcon(id)}
-                    className={`h-8 rounded-lg border flex items-center justify-center transition-colors ${
-                      catIcon === id
-                        ? 'bg-primary text-primary-foreground border-primary'
-                        : 'bg-surface-low text-ink-muted border-outline-variant hover:text-ink'
-                    }`}
-                  >
-                    <CategoryIcon name={id} className="w-4 h-4" />
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <p className="text-[11px] text-ink-muted">Otomatis tersinkron ke kategori Pengeluaran.</p>
-
-            <div className="flex gap-2">
-              {editingKey && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingKey(null);
-                    setCatName('');
-                    setCatLimit('500.000');
-                  }}
-                  className="flex-1 py-2.5 rounded-full border border-outline bg-surface-low text-xs font-bold text-ink"
-                >
-                  Batal
-                </button>
-              )}
-              <button
-                type="submit"
-                className="flex-1 py-2.5 rounded-full bg-primary text-primary-foreground text-xs font-bold hover:bg-primary-hover transition-colors"
-              >
-                Simpan Jenis Anggaran
-              </button>
-            </div>
-          </form>
-        </section>
       </main>
+
+      <ModalDialog
+        open={catModalOpen}
+        onClose={() => setCatModalOpen(false)}
+        title={editingKey ? `Edit Anggaran: ${editingKey}` : 'Tambah Jenis Anggaran'}
+        subtitle="Otomatis tersinkron ke kategori Pengeluaran."
+      >
+        <form onSubmit={(e) => void handleSaveCategory(e)} className="space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="block min-w-0">
+              <span className="text-[11px] font-mono text-ink-muted">Nama Jenis Anggaran</span>
+              <input
+                type="text"
+                required
+                placeholder="cth: Sedekah / AI"
+                value={catName}
+                onChange={(e) => setCatName(e.target.value)}
+                className="mt-1 w-full rounded-input border border-outline bg-surface px-3 py-2 text-sm text-ink"
+              />
+            </label>
+            <label className="block min-w-0">
+              <span className="text-[11px] font-mono text-ink-muted">Batas Bulanan (Rp)</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                placeholder="500.000"
+                value={catLimit}
+                onChange={(e) => {
+                  const n = parseRupiahInput(e.target.value);
+                  setCatLimit(n ? formatNumberDots(n) : '0');
+                }}
+                className="mt-1 w-full rounded-input border border-outline bg-surface px-3 py-2 text-sm font-semibold tabular-nums text-ink"
+              />
+            </label>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-mono text-ink-muted block">Pilih Warna</span>
+            <div className="flex flex-wrap gap-1.5">
+              {BUDGET_COLORS.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  aria-label={`Warna ${hex}`}
+                  onClick={() => setCatColor(hex)}
+                  className={`w-6 h-6 rounded-full transition-transform ${
+                    catColor === hex ? 'ring-2 ring-offset-2 ring-primary scale-105' : ''
+                  }`}
+                  style={{ backgroundColor: hex }}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-mono text-ink-muted block">Pilih Ikon</span>
+            <div className="grid grid-cols-7 gap-1.5 max-h-36 overflow-y-auto p-1 rounded-xl border border-outline-variant bg-surface">
+              {BUDGET_ICON_KEYS.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  onClick={() => setCatIcon(id)}
+                  className={`h-8 rounded-lg border flex items-center justify-center transition-colors ${
+                    catIcon === id
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-surface-low text-ink-muted border-outline-variant hover:text-ink'
+                  }`}
+                >
+                  <CategoryIcon name={id} className="w-4 h-4" />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {catError && (
+            <p className="rounded-xl border border-status-error/30 bg-status-error-bg px-3 py-2 text-xs text-status-error">
+              {catError}
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setCatModalOpen(false)}
+              className="py-2.5 rounded-full border border-outline bg-surface text-xs font-bold text-ink"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={catSaving}
+              className="py-2.5 rounded-full bg-primary text-primary-foreground text-xs font-bold hover:bg-primary-hover transition-colors disabled:opacity-60"
+            >
+              {catSaving ? 'Menyimpan...' : editingKey ? 'Simpan Perubahan' : 'Simpan Anggaran'}
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
 
       <ModalDialog open={paydayOpen} onClose={() => setPaydayOpen(false)} title="Sesuaikan Pos Gaji">
         <form onSubmit={handleSavePayday} className="space-y-3">

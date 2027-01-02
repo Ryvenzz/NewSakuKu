@@ -1473,8 +1473,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             : prev.transactions;
         return { ...prev, expenseCategories: nextCats, budgets: nextBudgets, transactions: nextTxs };
       });
-      if (user) await cloudUpsertCategory(user, oldKey, category, limit, state.expenseCategories.length);
-      showToast(oldKey ? 'Jenis anggaran diperbarui' : 'Jenis anggaran ditambahkan');
+      showToast(
+        oldKey
+          ? `Anggaran "${category.id}" diperbarui`
+          : `Anggaran "${category.id}" ditambahkan`
+      );
+      if (user) {
+        void cloudUpsertCategory(user, oldKey, category, limit, state.expenseCategories.length);
+      }
     },
     [user, state.expenseCategories.length, showToast]
   );
