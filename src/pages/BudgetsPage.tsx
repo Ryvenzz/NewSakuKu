@@ -25,7 +25,6 @@ export function BudgetsPage() {
     saveCategory,
     deleteCategory,
     updatePaydayPlan,
-    applyPaydayAllocation,
   } = useFinance();
 
   const masked = state.security.privacyMode;
@@ -107,9 +106,28 @@ export function BudgetsPage() {
     return map;
   }, [state.transactions, cycleRange.startISO, cycleRange.endISO]);
 
+  const recurringByCategory = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const r of state.recurring) {
+      if (!r.isActive || r.type !== 'expense') continue;
+      const monthly =
+        r.frequency === 'weekly'
+          ? r.amount * 4
+          : r.frequency === 'yearly'
+            ? Math.round(r.amount / 12)
+            : r.amount;
+      map[r.category] = (map[r.category] ?? 0) + monthly;
+    }
+    return map;
+  }, [state.recurring]);
+
   const totalBudget = useMemo(
-    () => state.expenseCategories.reduce((s, c) => s + (state.budgets[c.id] ?? 0), 0),
-    [state.expenseCategories, state.budgets]
+    () =>
+      state.expenseCategories.reduce((s, c) => {
+        const effectiveLimit = Math.max(state.budgets[c.id] ?? 0, recurringByCategory[c.id] ?? 0);
+        return s + effectiveLimit;
+      }, 0),
+    [state.expenseCategories, state.budgets, recurringByCategory]
   );
 
   const totalSpent = useMemo(
@@ -173,7 +191,16 @@ export function BudgetsPage() {
     }, 0);
   }, [state.goals]);
 
-  const autoBudgetAmount = totalBudget;
+  // Only count the non-recurring portion of category limits so recurring bills are never double-counted
+  const autoBudgetAmount = useMemo(
+    () =>
+      state.expenseCategories.reduce((s, c) => {
+        const recAmt = recurringByCategory[c.id] ?? 0;
+        const effectiveLimit = Math.max(state.budgets[c.id] ?? 0, recAmt);
+        return s + Math.max(0, effectiveLimit - recAmt);
+      }, 0),
+    [state.expenseCategories, state.budgets, recurringByCategory]
+  );
 
   const effectiveSalary = isAuto ? autoSalaryAmount : plan.salaryAmount;
   const effectiveBills = isAuto ? autoBillsAmount : plan.billsAmount;
@@ -214,7 +241,9 @@ export function BudgetsPage() {
   const handleEditCategory = (cat: ExpenseCategory) => {
     setEditingKey(cat.id);
     setCatName(cat.id);
-    setCatLimit(formatNumberDots(state.budgets[cat.id] ?? 0));
+    setCatLimit(
+      formatNumberDots(Math.max(state.budgets[cat.id] ?? 0, recurringByCategory[cat.id] ?? 0))
+    );
     setCatColor(cat.color);
     setCatIcon(cat.icon);
     setCatError('');
@@ -449,7 +478,7 @@ export function BudgetsPage() {
                   onChange={(e) => updatePaydayPlan({ ...plan, budgetChecked: e.target.checked })}
                   className="w-4 h-4 rounded accent-primary shrink-0"
                 />
-                <span className="truncate text-ink">Batas Anggaran Bulanan</span>
+                <span className="truncate text-ink">Batas Anggaran (Non-Rutin)</span>
               </span>
               <span className="font-semibold tabular-nums shrink-0 text-ink">
                 {formatRupiah(effectiveBudget, { masked })}{' '}
@@ -477,28 +506,21 @@ export function BudgetsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={openPaydayModal}
-              className="py-2 rounded-full border border-outline bg-surface text-xs font-bold text-ink"
-            >
-              Sesuaikan Pos
-            </button>
-            <button
-              type="button"
-              onClick={() => void applyPaydayAllocation()}
-              className="py-2 rounded-full bg-primary text-primary-foreground text-xs font-bold hover:bg-primary-hover transition-colors"
-            >
-              Terapkan Alokasi
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={openPaydayModal}
+            className="w-full py-2 rounded-full border border-outline bg-surface text-xs font-bold text-ink hover:bg-surface-container transition-colors"
+          >
+            Sesuaikan Pos
+          </button>
         </section>
 
         {/* Budget Category Cards */}
         <div className="space-y-2.5">
           {state.expenseCategories.map((cat) => {
-            const limit = state.budgets[cat.id] ?? 0;
+            const manualLimit = state.budgets[cat.id] ?? 0;
+            const recAmt = recurringByCategory[cat.id] ?? 0;
+            const limit = Math.max(manualLimit, recAmt);
             const spent = spendingByCategory[cat.id] ?? 0;
             const remaining = limit - spent;
             const pct = limit > 0 ? Math.min(100, Math.round((spent / limit) * 100)) : 0;
@@ -534,6 +556,11 @@ export function BudgetsPage() {
                             ? `Hampir habis · Sisa ${formatRupiah(remaining, { masked })}`
                             : `Sisa ${formatRupiah(Math.max(0, remaining), { masked })}`}
                       </p>
+                      {recAmt > 0 && (
+                        <p className="text-[10px] font-mono text-primary truncate">
+                          Termasuk jadwal rutin {formatRupiah(recAmt, { masked })}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <span
@@ -663,6 +690,16 @@ export function BudgetsPage() {
             </div>
           </div>
 
+          {editingKey && (recurringByCategory[editingKey] ?? 0) > 0 && (
+            <p className="rounded-xl border border-primary/30 bg-primary-soft px-3 py-2 text-[11px] text-ink">
+              Jadwal rutin aktif di kategori ini:{' '}
+              <strong className="font-semibold text-primary tabular-nums">
+                {formatRupiah(recurringByCategory[editingKey], { masked })}/bln
+              </strong>{' '}
+              (batas efektif otomatis minimal sebesar jadwal rutin).
+            </p>
+          )}
+
           {catError && (
             <p className="rounded-xl border border-status-error/30 bg-status-error-bg px-3 py-2 text-xs text-status-error">
               {catError}
@@ -694,7 +731,7 @@ export function BudgetsPage() {
             ['Gaji Bulanan (Rp)', salaryDraft, setSalaryDraft],
             ['Pos Tagihan Rutin (Rp)', billsDraft, setBillsDraft],
             ['Pos Target Tabungan (Rp)', savingsDraft, setSavingsDraft],
-            ['Pos Batas Anggaran (Rp)', budgetDraft, setBudgetDraft],
+            ['Pos Anggaran Non-Rutin (Rp)', budgetDraft, setBudgetDraft],
           ] as const).map(([lbl, val, setter]) => (
             <label key={lbl} className="block">
               <span className="text-[11px] font-mono text-ink-muted">{lbl}</span>
