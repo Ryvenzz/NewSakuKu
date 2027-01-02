@@ -1,8 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { useFinance } from '../store/FinanceContext';
-import { BUDGET_COLORS, BUDGET_ICON_KEYS } from '../data/defaultData';
+import { BUDGET_COLORS, BUDGET_ICON_KEYS, INCOME_CATEGORIES } from '../data/defaultData';
 import type { ExpenseCategory } from '../types/finance';
-import { formatMonthLabel, formatNumberDots, formatRupiah, parseRupiahInput } from '../utils/format';
+import {
+  computeMonthlyRecommendation,
+  formatMonthLabel,
+  formatNumberDots,
+  formatRupiah,
+  parseRupiahInput,
+} from '../utils/format';
 import { CategoryIcon } from '../components/IconRegistry';
 import { ModalDialog } from '../components/ModalDialog';
 
@@ -57,12 +63,92 @@ export function BudgetsPage() {
 
   const totalPct = totalBudget > 0 ? Math.min(100, Math.round((totalSpent / totalBudget) * 100)) : 0;
 
-  const freeAmount = Math.max(
-    0,
-    plan.salaryAmount - plan.billsAmount - plan.savingsAmount - plan.budgetAmount
+  const isAuto = plan.autoMode !== false;
+  const includedIncomeCategories = useMemo(
+    () =>
+      Array.isArray(plan.includedIncomeCategories) && plan.includedIncomeCategories.length > 0
+        ? plan.includedIncomeCategories
+        : ['Gaji'],
+    [plan.includedIncomeCategories]
   );
+
+  const txIncomeAmount = useMemo(() => {
+    return state.transactions
+      .filter(
+        (tx) =>
+          tx.date.startsWith(selectedMonth) &&
+          tx.type === 'income' &&
+          includedIncomeCategories.includes(tx.category)
+      )
+      .reduce((sum, tx) => sum + tx.amount, 0);
+  }, [state.transactions, selectedMonth, includedIncomeCategories]);
+
+  const recurringIncomeAmount = useMemo(() => {
+    return state.recurring
+      .filter(
+        (r) =>
+          r.isActive &&
+          r.type === 'income' &&
+          includedIncomeCategories.includes(r.category)
+      )
+      .reduce((sum, r) => {
+        if (r.frequency === 'weekly') return sum + r.amount * 4;
+        if (r.frequency === 'yearly') return sum + Math.round(r.amount / 12);
+        return sum + r.amount;
+      }, 0);
+  }, [state.recurring, includedIncomeCategories]);
+
+  const autoSalaryAmount = txIncomeAmount > 0 ? txIncomeAmount : recurringIncomeAmount;
+  const salarySourceLabel =
+    txIncomeAmount > 0
+      ? 'Dari pemasukan bulan ini'
+      : recurringIncomeAmount > 0
+        ? 'Estimasi jadwal rutin'
+        : 'Belum ada pemasukan';
+
+  const autoBillsAmount = useMemo(() => {
+    return state.recurring
+      .filter((r) => r.isActive && r.type === 'expense')
+      .reduce((sum, r) => {
+        if (r.frequency === 'weekly') return sum + r.amount * 4;
+        if (r.frequency === 'yearly') return sum + Math.round(r.amount / 12);
+        return sum + r.amount;
+      }, 0);
+  }, [state.recurring]);
+
+  const autoSavingsAmount = useMemo(() => {
+    return state.goals.reduce((sum, g) => {
+      const rec = computeMonthlyRecommendation(g.target, g.current, g.deadline);
+      const memberCount = g.isShared ? Math.max(1, g.partners?.length ?? 1) : 1;
+      return sum + Math.round(rec.monthly / memberCount);
+    }, 0);
+  }, [state.goals]);
+
+  const autoBudgetAmount = totalBudget;
+
+  const effectiveSalary = isAuto ? autoSalaryAmount : plan.salaryAmount;
+  const effectiveBills = isAuto ? autoBillsAmount : plan.billsAmount;
+  const effectiveSavings = isAuto ? autoSavingsAmount : plan.savingsAmount;
+  const effectiveBudget = isAuto ? autoBudgetAmount : plan.budgetAmount;
+
+  const rawFreeAmount = effectiveSalary - effectiveBills - effectiveSavings - effectiveBudget;
+  const isDeficit = effectiveSalary > 0 && rawFreeAmount < 0;
+  const freeAmount = effectiveSalary > 0 ? rawFreeAmount : Math.max(0, rawFreeAmount);
+
   const pctOfSalary = (val: number) =>
-    plan.salaryAmount > 0 ? `${Math.round((val / plan.salaryAmount) * 100)}%` : '0%';
+    effectiveSalary > 0 ? `${Math.round((Math.abs(val) / effectiveSalary) * 100)}%` : '0%';
+
+  const toggleIncomeCategory = (cat: string) => {
+    const exists = includedIncomeCategories.includes(cat);
+    let next: string[];
+    if (exists) {
+      if (includedIncomeCategories.length <= 1) return;
+      next = includedIncomeCategories.filter((c) => c !== cat);
+    } else {
+      next = [...includedIncomeCategories, cat];
+    }
+    updatePaydayPlan({ ...plan, autoMode: true, includedIncomeCategories: next });
+  };
 
   const handleEditCategory = (cat: ExpenseCategory) => {
     setEditingKey(cat.id);
@@ -83,10 +169,10 @@ export function BudgetsPage() {
   };
 
   const openPaydayModal = () => {
-    setSalaryDraft(formatNumberDots(plan.salaryAmount));
-    setBillsDraft(formatNumberDots(plan.billsAmount));
-    setSavingsDraft(formatNumberDots(plan.savingsAmount));
-    setBudgetDraft(formatNumberDots(plan.budgetAmount));
+    setSalaryDraft(formatNumberDots(effectiveSalary));
+    setBillsDraft(formatNumberDots(effectiveBills));
+    setSavingsDraft(formatNumberDots(effectiveSavings));
+    setBudgetDraft(formatNumberDots(effectiveBudget));
     setPaydayOpen(true);
   };
 
@@ -94,10 +180,19 @@ export function BudgetsPage() {
     e.preventDefault();
     updatePaydayPlan({
       ...plan,
+      autoMode: false,
       salaryAmount: parseRupiahInput(salaryDraft),
       billsAmount: parseRupiahInput(billsDraft),
       savingsAmount: parseRupiahInput(savingsDraft),
       budgetAmount: parseRupiahInput(budgetDraft),
+    });
+    setPaydayOpen(false);
+  };
+
+  const handleResetPaydayAuto = () => {
+    updatePaydayPlan({
+      ...plan,
+      autoMode: true,
     });
     setPaydayOpen(false);
   };
@@ -165,16 +260,58 @@ export function BudgetsPage() {
         {/* Payday Planner Card */}
         <section className="rounded-card bg-surface-low border border-outline-variant p-3.5 space-y-3">
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-sm font-bold text-ink">Atur Gaji Bulan Ini</h2>
               <p className="text-[11px] font-mono text-ink-muted">
-                Payday Planner · Gaji {formatRupiah(plan.salaryAmount, { masked })}
+                Payday Planner · {formatRupiah(effectiveSalary, { masked })}
               </p>
+              {isAuto && (
+                <p className="text-[10.5px] text-ink-muted mt-0.5">{salarySourceLabel}</p>
+              )}
             </div>
-            <span className="px-2 py-0.5 rounded-full bg-surface-container text-[10px] font-mono font-semibold text-primary shrink-0">
-              Otomatis
-            </span>
+            {isAuto ? (
+              <span className="px-2 py-0.5 rounded-full bg-surface-container text-[10px] font-mono font-semibold text-primary shrink-0">
+                Otomatis
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={handleResetPaydayAuto}
+                title="Klik untuk kembali ke Mode Otomatis"
+                className="px-2 py-0.5 rounded-full bg-status-warning-bg text-[10px] font-mono font-semibold text-status-warning shrink-0"
+              >
+                Manual
+              </button>
+            )}
           </div>
+
+          {isAuto && (
+            <div className="space-y-1.5">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-ink-muted block">
+                Sumber Pemasukan
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {INCOME_CATEGORIES.map((cat) => {
+                  const active = includedIncomeCategories.includes(cat);
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => toggleIncomeCategory(cat)}
+                      aria-pressed={active}
+                      className={`px-2.5 py-1 rounded-full border text-[10.5px] font-semibold transition-colors ${
+                        active
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-surface-container text-ink-muted border-outline-variant hover:text-ink'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-2 text-xs">
             <label className="flex items-center justify-between gap-2 cursor-pointer">
@@ -188,8 +325,8 @@ export function BudgetsPage() {
                 <span className="truncate text-ink">Tagihan Rutin Aktif</span>
               </span>
               <span className="font-semibold tabular-nums shrink-0 text-ink">
-                {formatRupiah(plan.billsAmount, { masked })}{' '}
-                <span className="font-mono text-[10px] text-ink-muted">({pctOfSalary(plan.billsAmount)})</span>
+                {formatRupiah(effectiveBills, { masked })}{' '}
+                <span className="font-mono text-[10px] text-ink-muted">({pctOfSalary(effectiveBills)})</span>
               </span>
             </label>
 
@@ -204,8 +341,8 @@ export function BudgetsPage() {
                 <span className="truncate text-ink">Target Tabungan Aktif</span>
               </span>
               <span className="font-semibold tabular-nums shrink-0 text-ink">
-                {formatRupiah(plan.savingsAmount, { masked })}{' '}
-                <span className="font-mono text-[10px] text-ink-muted">({pctOfSalary(plan.savingsAmount)})</span>
+                {formatRupiah(effectiveSavings, { masked })}{' '}
+                <span className="font-mono text-[10px] text-ink-muted">({pctOfSalary(effectiveSavings)})</span>
               </span>
             </label>
 
@@ -220,17 +357,25 @@ export function BudgetsPage() {
                 <span className="truncate text-ink">Batas Anggaran Bulanan</span>
               </span>
               <span className="font-semibold tabular-nums shrink-0 text-ink">
-                {formatRupiah(plan.budgetAmount, { masked })}{' '}
-                <span className="font-mono text-[10px] text-ink-muted">({pctOfSalary(plan.budgetAmount)})</span>
+                {formatRupiah(effectiveBudget, { masked })}{' '}
+                <span className="font-mono text-[10px] text-ink-muted">({pctOfSalary(effectiveBudget)})</span>
               </span>
             </label>
 
             <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-outline-variant">
               <span className="inline-flex items-center gap-2 text-ink-muted">
-                <span className="w-2.5 h-2.5 rounded-full bg-status-success ml-1 shrink-0" />
-                <span>Sisa Bebas / Cadangan</span>
+                <span
+                  className={`w-2.5 h-2.5 rounded-full ml-1 shrink-0 ${
+                    isDeficit ? 'bg-status-error' : 'bg-status-success'
+                  }`}
+                />
+                <span>{isDeficit ? 'Kurang / Defisit' : 'Sisa Bebas / Cadangan'}</span>
               </span>
-              <span className="font-bold text-status-success tabular-nums shrink-0">
+              <span
+                className={`font-bold tabular-nums shrink-0 ${
+                  isDeficit ? 'text-status-error' : 'text-status-success'
+                }`}
+              >
                 {formatRupiah(freeAmount, { masked })}{' '}
                 <span className="font-mono text-[10px] text-ink-muted">({pctOfSalary(freeAmount)})</span>
               </span>
@@ -473,6 +618,15 @@ export function BudgetsPage() {
               />
             </label>
           ))}
+          {!isAuto && (
+            <button
+              type="button"
+              onClick={handleResetPaydayAuto}
+              className="w-full py-2 rounded-full border border-primary/40 bg-primary-soft text-xs font-bold text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
+            >
+              Kembali ke Mode Otomatis
+            </button>
+          )}
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button
               type="button"

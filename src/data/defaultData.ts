@@ -112,6 +112,8 @@ export function createEmptyState(): FinanceState {
       savingsAmount: 0,
       budgetChecked: false,
       budgetAmount: 0,
+      autoMode: true,
+      includedIncomeCategories: ['Gaji'],
     },
     security: {
       privacyMode: false,
@@ -497,6 +499,8 @@ export function createSampleState(): FinanceState {
       savingsAmount: 5_000_000,
       budgetChecked: false,
       budgetAmount: 3_500_000,
+      autoMode: true,
+      includedIncomeCategories: ['Gaji'],
     },
     security: {
       privacyMode: false,

@@ -91,6 +91,8 @@ export interface PaydayPlan {
   savingsAmount: number;
   budgetChecked: boolean;
   budgetAmount: number;
+  autoMode?: boolean;
+  includedIncomeCategories?: string[];
 }
 
 export interface SecuritySettings {

@@ -294,7 +294,18 @@ function loadStoredState(): FinanceState {
       transactions: Array.isArray(parsed.transactions) ? parsed.transactions : fallback.transactions,
       recurring: Array.isArray(parsed.recurring) ? parsed.recurring : fallback.recurring,
       debts: Array.isArray(parsed.debts) ? parsed.debts : fallback.debts,
-      paydayPlan: parsed.paydayPlan ? { ...fallback.paydayPlan, ...parsed.paydayPlan } : fallback.paydayPlan,
+      paydayPlan: parsed.paydayPlan
+        ? {
+            ...fallback.paydayPlan,
+            ...parsed.paydayPlan,
+            autoMode: parsed.paydayPlan.autoMode ?? true,
+            includedIncomeCategories:
+              Array.isArray(parsed.paydayPlan.includedIncomeCategories) &&
+              parsed.paydayPlan.includedIncomeCategories.length > 0
+                ? parsed.paydayPlan.includedIncomeCategories
+                : ['Gaji'],
+          }
+        : fallback.paydayPlan,
       security: parsed.security
         ? {
             ...fallback.security,
@@ -1819,7 +1830,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           transactions: parsed.transactions,
           recurring: Array.isArray(parsed.recurring) ? parsed.recurring : [],
           debts: Array.isArray(parsed.debts) ? parsed.debts : [],
-          paydayPlan: parsed.paydayPlan ? { ...def.paydayPlan, ...parsed.paydayPlan } : def.paydayPlan,
+          paydayPlan: parsed.paydayPlan
+            ? {
+                ...def.paydayPlan,
+                ...parsed.paydayPlan,
+                autoMode: parsed.paydayPlan.autoMode ?? true,
+                includedIncomeCategories:
+                  Array.isArray(parsed.paydayPlan.includedIncomeCategories) &&
+                  parsed.paydayPlan.includedIncomeCategories.length > 0
+                    ? parsed.paydayPlan.includedIncomeCategories
+                    : ['Gaji'],
+              }
+            : def.paydayPlan,
           security: parsed.security ? { ...def.security, ...parsed.security } : def.security,
           sharedPartnerNames: Array.isArray(parsed.sharedPartnerNames)
             ? parsed.sharedPartnerNames.filter((x): x is string => typeof x === 'string')
