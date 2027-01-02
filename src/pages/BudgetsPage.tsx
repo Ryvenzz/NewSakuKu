@@ -76,25 +76,46 @@ export function BudgetsPage() {
     return Number.isFinite(d) && d >= 1 && d <= 31 ? d : null;
   }, [paydayRule]);
 
+  const salaryTxDates = useMemo(() => {
+    const ruleCategory = paydayRule?.category ?? 'Gaji';
+    const set = new Set<string>();
+    for (const tx of state.transactions) {
+      if (tx.type !== 'income' || !tx.date) continue;
+      if (tx.category === 'Gaji' || tx.category === ruleCategory) {
+        set.add(tx.date);
+      }
+    }
+    return Array.from(set).sort();
+  }, [state.transactions, paydayRule]);
+
   const cycleRange = useMemo(
-    () => getPaydayCycleRange(selectedMonth, paydayDay),
-    [selectedMonth, paydayDay]
+    () => getPaydayCycleRange(selectedMonth, paydayDay, salaryTxDates),
+    [selectedMonth, paydayDay, salaryTxDates]
   );
 
-  // Ensure end-of-month payday users can always select the active upcoming cycle
+  // Ensure upcoming cycle is selectable when today or an early salary opens it
+  const nextMonthOfSelected = useMemo(() => {
+    const [sy, sm] = selectedMonth.split('-').map(Number);
+    return formatLocalISO(new Date(sy, sm, 1)).slice(0, 7);
+  }, [selectedMonth]);
+
   const budgetMonths = useMemo(() => {
     const set = new Set<string>(availableMonths);
-    if (paydayDay && paydayDay >= 16) {
+    if (paydayDay !== null) {
       const today = getTodayISO();
-      const todayDay = parseInt(today.slice(8, 10), 10);
-      if (todayDay >= paydayDay) {
-        const [ty, tm] = today.slice(0, 7).split('-').map(Number);
-        const nextYM = formatLocalISO(new Date(ty, tm, 1)).slice(0, 7);
-        set.add(nextYM);
+      const currentYM = today.slice(0, 7);
+      const [cy, cm] = currentYM.split('-').map(Number);
+      const nextFromToday = formatLocalISO(new Date(cy, cm, 1)).slice(0, 7);
+      const nextCycle = getPaydayCycleRange(nextFromToday, paydayDay, salaryTxDates);
+      if (today >= nextCycle.startISO || nextCycle.startedEarly) {
+        set.add(nextFromToday);
+      }
+      if (cycleRange.closedEarly) {
+        set.add(nextMonthOfSelected);
       }
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [availableMonths, paydayDay]);
+  }, [availableMonths, paydayDay, salaryTxDates, cycleRange.closedEarly, nextMonthOfSelected]);
 
   const spendingByCategory = useMemo(() => {
     const map: Record<string, number> = {};
@@ -382,10 +403,23 @@ export function BudgetsPage() {
                 Payday Planner · {formatRupiah(effectiveSalary, { masked })}
               </p>
               <p className="text-[10.5px] text-ink-muted mt-0.5">
-                {cycleRange.isCustomCycle && paydayRule
-                  ? `Siklus ${cycleRange.label} · Gajian tgl ${paydayDay} (${paydayRule.name})`
-                  : `Bulan kalender · ${cycleRange.label}`}
+                {cycleRange.startedEarly && paydayDay !== null
+                  ? `Siklus ${cycleRange.label} · Mulai saat gaji masuk (tutup H-1 tgl ${paydayDay})`
+                  : cycleRange.closedEarly
+                    ? `Siklus ${cycleRange.label} · Ditutup saat gaji baru masuk`
+                    : cycleRange.isCustomCycle && paydayRule
+                      ? `Siklus ${cycleRange.label} · Gajian tgl ${paydayDay} (${paydayRule.name})`
+                      : `Bulan kalender · ${cycleRange.label}`}
               </p>
+              {cycleRange.closedEarly && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedMonth(nextMonthOfSelected)}
+                  className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-primary-soft border border-primary/35 text-[10px] font-bold text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
+                >
+                  Siklus {formatMonthLabel(nextMonthOfSelected, true)} terbuka -&gt; Lihat
+                </button>
+              )}
               {isAuto && (
                 <p className="text-[10.5px] text-primary mt-0.5">
                   {salarySourceLabel}

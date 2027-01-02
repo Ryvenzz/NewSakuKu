@@ -220,6 +220,8 @@ export interface PaydayCycleRange {
   label: string;
   isCustomCycle: boolean;
   paydayDay: number | null;
+  startedEarly?: boolean;
+  closedEarly?: boolean;
 }
 
 function clampedDateISO(year: number, monthIndex0: number, day: number): string {
@@ -229,7 +231,41 @@ function clampedDateISO(year: number, monthIndex0: number, day: number): string 
   return formatLocalISO(new Date(normalized.getFullYear(), normalized.getMonth(), safeDay));
 }
 
-export function getPaydayCycleRange(ym: string, paydayDay: number | null): PaydayCycleRange {
+function nominalStartFor(year: number, monthIdx0: number, paydayDay: number): string {
+  if (paydayDay <= 15) {
+    return clampedDateISO(year, monthIdx0, paydayDay);
+  }
+  return clampedDateISO(year, monthIdx0 - 1, paydayDay);
+}
+
+function resolveActualCycleStart(
+  prevNomISO: string,
+  currNomISO: string,
+  prevPrevNomISO: string,
+  sortedSalaryDates: string[]
+): string {
+  const candidates = sortedSalaryDates.filter((d) => d > prevNomISO && d <= currNomISO);
+  if (candidates.length === 0) return currNomISO;
+
+  // If the previous cycle already received a salary on/before its nominal start,
+  // ANY subsequent salary date (even weeks early for Lebaran/long holidays)
+  // immediately closes the old cycle and starts the new cycle with no H-x fence.
+  const prevHadSalary = sortedSalaryDates.some((d) => d > prevPrevNomISO && d <= prevNomISO);
+  if (prevHadSalary) {
+    return candidates[0];
+  }
+
+  // Otherwise ignore a 1-4 day late salary belonging to the previous cycle.
+  const lateCutoffISO = addDaysISO(prevNomISO, 4);
+  const earlyCandidates = candidates.filter((d) => d > lateCutoffISO);
+  return earlyCandidates.length > 0 ? earlyCandidates[0] : currNomISO;
+}
+
+export function getPaydayCycleRange(
+  ym: string,
+  paydayDay: number | null,
+  salaryTxDates: string[] = []
+): PaydayCycleRange {
   const parts = ym.split('-').map(Number);
   const year = parts[0];
   const month1 = parts[1];
@@ -248,7 +284,7 @@ export function getPaydayCycleRange(ym: string, paydayDay: number | null): Payda
       ? Math.max(1, Math.min(31, Math.round(paydayDay)))
       : null;
 
-  if (!normalizedDay || normalizedDay <= 1) {
+  if (!normalizedDay) {
     const startISO = clampedDateISO(year, monthIdx0, 1);
     const endISO = clampedDateISO(year, monthIdx0, 31);
     return {
@@ -256,27 +292,35 @@ export function getPaydayCycleRange(ym: string, paydayDay: number | null): Payda
       endISO,
       label: `${formatDateDayMonth(startISO)} - ${formatDateDayMonth(endISO)}`,
       isCustomCycle: false,
-      paydayDay: normalizedDay,
+      paydayDay: null,
     };
   }
 
-  let startISO: string;
-  let nextStartISO: string;
-  if (normalizedDay <= 15) {
-    startISO = clampedDateISO(year, monthIdx0, normalizedDay);
-    nextStartISO = clampedDateISO(year, monthIdx0 + 1, normalizedDay);
-  } else {
-    startISO = clampedDateISO(year, monthIdx0 - 1, normalizedDay);
-    nextStartISO = clampedDateISO(year, monthIdx0, normalizedDay);
-  }
+  const sortedSalaryDates = Array.from(
+    new Set(salaryTxDates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
+  ).sort();
 
+  const prevPrevNom = nominalStartFor(year, monthIdx0 - 2, normalizedDay);
+  const prevNom = nominalStartFor(year, monthIdx0 - 1, normalizedDay);
+  const currNom = nominalStartFor(year, monthIdx0, normalizedDay);
+  const nextNom = nominalStartFor(year, monthIdx0 + 1, normalizedDay);
+
+  const startISO = resolveActualCycleStart(prevNom, currNom, prevPrevNom, sortedSalaryDates);
+  const nextStartISO = resolveActualCycleStart(currNom, nextNom, prevNom, sortedSalaryDates);
   const endISO = addDaysISO(nextStartISO, -1);
+
+  const startedEarly = startISO < currNom;
+  const closedEarly = nextStartISO < nextNom;
+  const isCustomCycle = normalizedDay > 1 || startedEarly || closedEarly;
+
   return {
     startISO,
     endISO,
     label: `${formatDateDayMonth(startISO)} - ${formatDateDayMonth(endISO)}`,
-    isCustomCycle: true,
+    isCustomCycle,
     paydayDay: normalizedDay,
+    startedEarly,
+    closedEarly,
   };
 }
 
